@@ -1,0 +1,81 @@
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import type { InterviewResponse } from '../types';
+
+interface AppState {
+  // Media device preferences ('default' uses system default device)
+  audioInputId: string;
+  videoInputId: string;
+  noiseSuppressionEnabled: boolean;
+
+  // Navigation & active selection
+  activeQuestionId: string | null;
+  selectedResponseId: string | null;
+  checkedResponseIds: string[];
+
+  // Modal states
+  isSettingsOpen: boolean;
+
+  setAudioInputId: (id: string) => void;
+  setVideoInputId: (id: string) => void;
+  setNoiseSuppressionEnabled: (enabled: boolean) => void;
+  setActiveQuestionId: (id: string | null) => void;
+  setSelectedResponseId: (id: string | null) => void;
+  setSettingsOpen: (open: boolean) => void;
+
+  toggleResponseChecked: (id: string) => void;
+  setCheckedResponseIds: (ids: string[]) => void;
+  selectAllUnstarred: (responses: InterviewResponse[]) => void;
+  clearCheckedResponses: () => void;
+}
+
+export const useAppStore = create<AppState>()(
+  persist(
+    (set) => ({
+      audioInputId: 'default',
+      videoInputId: 'default',
+      noiseSuppressionEnabled: false,
+      activeQuestionId: null,
+      selectedResponseId: null,
+      checkedResponseIds: [],
+      isSettingsOpen: false,
+
+      setAudioInputId: (audioInputId) => set({ audioInputId }),
+      setVideoInputId: (videoInputId) => set({ videoInputId }),
+      setNoiseSuppressionEnabled: (noiseSuppressionEnabled) => set({ noiseSuppressionEnabled }),
+      setActiveQuestionId: (activeQuestionId) =>
+        set({
+          activeQuestionId,
+          selectedResponseId: null,
+          checkedResponseIds: [],
+        }),
+      setSelectedResponseId: (selectedResponseId) => set({ selectedResponseId }),
+      setSettingsOpen: (isSettingsOpen) => set({ isSettingsOpen }),
+
+      toggleResponseChecked: (id) =>
+        set((state) => ({
+          checkedResponseIds: state.checkedResponseIds.includes(id)
+            ? state.checkedResponseIds.filter((item) => item !== id)
+            : [...state.checkedResponseIds, id],
+        })),
+
+      setCheckedResponseIds: (checkedResponseIds) => set({ checkedResponseIds }),
+
+      selectAllUnstarred: (responses) =>
+        set({
+          checkedResponseIds: responses.filter((r) => !r.starred).map((r) => r.id),
+        }),
+
+      clearCheckedResponses: () => set({ checkedResponseIds: [] }),
+    }),
+    {
+      name: 'interview-prep-settings',
+      partialize: (state) => ({
+        audioInputId: state.audioInputId,
+        videoInputId: state.videoInputId,
+        noiseSuppressionEnabled: state.noiseSuppressionEnabled,
+        activeQuestionId: state.activeQuestionId,
+      }),
+    },
+  ),
+);
