@@ -1,5 +1,14 @@
-import { AudioWaveform, Camera, FolderOpen, Mic, RefreshCw, RotateCcw } from 'lucide-react';
+import {
+  AudioWaveform,
+  Camera,
+  FolderOpen,
+  Mic,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { db } from '../db/database';
 import { useMediaDevices } from '../hooks/useMediaDevices';
 import { loadDefaultRecordings } from '../lib/defaultRecordings';
 import {
@@ -27,9 +36,12 @@ export function SettingsModal() {
   const setNoiseSuppressionEnabled = useAppStore((s) => s.setNoiseSuppressionEnabled);
   const setStorageDirectoryPath = useAppStore((s) => s.setStorageDirectoryPath);
   const setWebDirectoryHandle = useAppStore((s) => s.setWebDirectoryHandle);
+  const setActiveQuestionId = useAppStore((s) => s.setActiveQuestionId);
 
   const [pendingDirectory, setPendingDirectory] = useState<DirectoryTarget | null>(null);
   const [isCopyingDefaults, setIsCopyingDefaults] = useState(false);
+  const [showUninstallConfirm, setShowUninstallConfirm] = useState(false);
+  const [isUninstalling, setIsUninstalling] = useState(false);
 
   const directorySupported = isLocalDirectorySupported();
   const activeDirectoryLabel = storageDirectoryPath || webDirectoryHandle?.name || null;
@@ -74,6 +86,30 @@ export function SettingsModal() {
   const handleResetDirectory = () => {
     setStorageDirectoryPath(null);
     setWebDirectoryHandle(null);
+  };
+
+  const handleConfirmUninstall = async () => {
+    setIsUninstalling(true);
+    try {
+      await db.transaction('rw', db.questions, db.responses, async () => {
+        await db.responses.clear();
+        await db.questions.clear();
+      });
+      localStorage.clear();
+      setStorageDirectoryPath(null);
+      setWebDirectoryHandle(null);
+      setActiveQuestionId(null);
+
+      if (window.electronEnv?.uninstallApp) {
+        await window.electronEnv.uninstallApp();
+        return;
+      }
+
+      setShowUninstallConfirm(false);
+      setOpen(false);
+    } finally {
+      setIsUninstalling(false);
+    }
   };
 
   const { audioDevices, videoDevices, isLoading, error, refreshDevices } = useMediaDevices();
@@ -208,15 +244,26 @@ export function SettingsModal() {
           </div>
 
           <div className="flex items-center justify-between border-t border-zinc-800 pt-4">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void refreshDevices(true)}
-              disabled={isLoading}
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-              Refresh Devices
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void refreshDevices(true)}
+                disabled={isLoading}
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                Refresh Devices
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowUninstallConfirm(true)}
+                className="text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Uninstall
+              </Button>
+            </div>
 
             <Button variant="primary" size="sm" onClick={() => setOpen(false)}>
               Done
@@ -259,6 +306,47 @@ export function SettingsModal() {
               onClick={() => void handleConfirmDirectoryChoice(true)}
             >
               {isCopyingDefaults ? 'Copying...' : 'Yes, Save Defaults'}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog
+      open={showUninstallConfirm}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !isUninstalling) setShowUninstallConfirm(false);
+      }}
+    >
+      <DialogContent
+        title="Uninstall InterviewPrep Studio?"
+        description="This will permanently delete all recordings in app storage, clear your settings, and remove the application executable."
+        className="max-w-md"
+      >
+        <div className="space-y-4">
+          {activeDirectoryLabel && (
+            <p className="rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-xs text-zinc-400">
+              Note: Recordings saved in your custom folder ({activeDirectoryLabel}) will not be
+              deleted.
+            </p>
+          )}
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isUninstalling}
+              onClick={() => setShowUninstallConfirm(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={isUninstalling}
+              onClick={() => void handleConfirmUninstall()}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {isUninstalling ? 'Uninstalling...' : 'Confirm Uninstall'}
             </Button>
           </div>
         </div>

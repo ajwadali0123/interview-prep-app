@@ -1,4 +1,5 @@
 const { app, BrowserWindow, dialog, ipcMain, session, systemPreferences } = require('electron');
+const { spawn } = require('child_process');
 const fs = require('fs/promises');
 const http = require('http');
 const path = require('path');
@@ -180,6 +181,60 @@ app.whenReady().then(async () => {
         }
       }
     }
+  });
+
+  ipcMain.handle('app:uninstall', async () => {
+    const userDataDir = app.getPath('userData');
+    let executableTarget = null;
+
+    if (app.isPackaged) {
+      if (process.platform === 'win32') {
+        executableTarget = process.env.PORTABLE_EXECUTABLE_FILE || app.getPath('exe');
+      } else if (process.platform === 'linux') {
+        executableTarget = process.env.APPIMAGE || null;
+      } else if (process.platform === 'darwin') {
+        const exePath = app.getPath('exe');
+        const bundlePath = path.resolve(exePath, '..', '..', '..');
+        if (bundlePath.endsWith('.app')) {
+          executableTarget = bundlePath;
+        }
+      }
+    }
+
+    // Clear Chromium session storage before exiting
+    try {
+      await session.defaultSession.clearStorageData();
+    } catch {
+      // Ignore if session cleanup partially fails; folder removal below handles the rest
+    }
+
+    if (process.platform === 'win32') {
+      const escapedUserData = userDataDir.replace(/"/g, '""');
+      const deleteExeCmd = executableTarget
+        ? `del /f /q "${executableTarget.replace(/"/g, '""')}" & `
+        : '';
+      const cmd = `timeout /t 2 /nobreak >nul & ${deleteExeCmd}rmdir /s /q "${escapedUserData}"`;
+      const child = spawn('cmd.exe', ['/c', cmd], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      child.unref();
+    } else {
+      const targets = [userDataDir, ...(executableTarget ? [executableTarget] : [])];
+      const quoted = targets.map((t) => `'${t.replace(/'/g, `'\\''`)}'`).join(' ');
+      const child = spawn('sh', ['-c', `sleep 1 && rm -rf ${quoted}`], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+    }
+
+    setTimeout(() => {
+      app.exit(0);
+    }, 150);
+
+    return { scheduled: true, isPackaged: app.isPackaged };
   });
 
   createWindow();

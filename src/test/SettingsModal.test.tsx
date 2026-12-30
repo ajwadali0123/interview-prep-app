@@ -32,6 +32,7 @@ describe('SettingsModal', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     delete window.electronFS;
+    delete window.electronEnv;
   });
 
   it('lists detected audio and video devices, toggles noise suppression, and picks a folder', async () => {
@@ -64,6 +65,21 @@ describe('SettingsModal', () => {
 
     await waitFor(() => {
       expect(useAppStore.getState().storageDirectoryPath).toBe('/home/user/InterviewRecordings');
+    });
+  });
+
+  it('prompts for confirmation and invokes uninstallApp when confirmed', async () => {
+    const uninstallApp = vi.fn().mockResolvedValue({ scheduled: true, isPackaged: true });
+    window.electronEnv = { platform: 'win32', uninstallApp };
+
+    render(<SettingsModal />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Uninstall/i }));
+    expect(screen.getByText('Uninstall InterviewPrep Studio?')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Uninstall/i }));
+    await waitFor(() => {
+      expect(uninstallApp).toHaveBeenCalledTimes(1);
     });
   });
 });

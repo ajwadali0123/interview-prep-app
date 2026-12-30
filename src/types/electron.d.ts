@@ -43,6 +43,7 @@ declare global {
   interface Window {
     electronEnv?: {
       platform: string;
+      uninstallApp?: () => Promise<{ scheduled: boolean; isPackaged: boolean }>;
     };
     electronFS?: ElectronFSBridge;
   }

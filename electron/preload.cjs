@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronEnv', {
   platform: process.platform,
+  uninstallApp: () => ipcRenderer.invoke('app:uninstall'),
 });
 
 contextBridge.exposeInMainWorld('electronFS', {
