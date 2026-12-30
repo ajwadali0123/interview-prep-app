@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  AudioLines,
   Circle,
   Mic,
   RotateCcw,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useMediaRecorder } from '../hooks/useMediaRecorder';
+import { transcribeBlobOffline } from '../lib/offlineTranscriber';
 import { formatDuration } from '../lib/utils';
 import { useAppStore } from '../store/useAppStore';
 import type { Question } from '../types';
@@ -21,10 +23,35 @@ import { Switch } from './ui/Switch';
 export interface RecordSavePayload {
   title?: string;
   label?: string;
+  transcript?: string;
   blob: Blob;
   mimeType: string;
   durationMs: number;
   hasVideo: boolean;
+}
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  0: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionInstanceLike {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
 }
 
 interface RecordModalProps {
@@ -56,8 +83,12 @@ export function RecordModal({
   const [isSaving, setIsSaving] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const [showQuestionPlayer, setShowQuestionPlayer] = useState(false);
+  const [transcript, setTranscript] = useState('');
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [transcribeStatus, setTranscribeStatus] = useState<string | null>(null);
 
   const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
 
   const {
     status,
@@ -84,6 +115,7 @@ export function RecordModal({
       setEnableVideo(
         mode === 'response' ? true : mode === 'edit-question' ? Boolean(question?.hasVideo) : false,
       );
+      setTranscript('');
       setShowDiscardConfirm(false);
       setShowQuestionPlayer(false);
       setReadyForPreview(true);
@@ -91,9 +123,61 @@ export function RecordModal({
       setReadyForPreview(false);
       setShowDiscardConfirm(false);
       setShowQuestionPlayer(false);
+      setTranscript('');
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore speech recognition stop errors
+      }
+      recognitionRef.current = null;
       reset();
     }
   }, [open, mode, question, reset]);
+
+  useEffect(() => {
+    if (mode !== 'response') return;
+    if (status === 'recording') {
+      const win = window as unknown as {
+        SpeechRecognition?: new () => SpeechRecognitionInstanceLike;
+        webkitSpeechRecognition?: new () => SpeechRecognitionInstanceLike;
+      };
+      const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+      if (!SpeechRec) return;
+
+      try {
+        const rec = new SpeechRec();
+        rec.continuous = true;
+        rec.interimResults = false;
+        rec.lang = navigator.language || 'en-US';
+        rec.onresult = (event) => {
+          let appended = '';
+          for (let i = event.resultIndex; i < event.results.length; i += 1) {
+            const result = event.results[i];
+            if (result?.isFinal && result[0]?.transcript) {
+              appended += `${result[0].transcript.trim()} `;
+            }
+          }
+          if (appended) {
+            setTranscript((prev) => `${prev}${appended}`.trimStart());
+          }
+        };
+        rec.onerror = () => {
+          // Best-effort transcription; ignore unsupported/offline errors
+        };
+        rec.start();
+        recognitionRef.current = rec;
+      } catch {
+        // Ignore if speech recognition cannot start
+      }
+    } else if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+    }
+  }, [status, mode]);
 
   useEffect(() => {
     if (open && readyForPreview) {
@@ -116,6 +200,7 @@ export function RecordModal({
       await onSave({
         title: isQuestionMode ? title.trim() || 'Untitled Question' : undefined,
         label: mode === 'response' ? title.trim() || undefined : undefined,
+        transcript: mode === 'response' ? transcript.trim() || undefined : undefined,
         blob: recordedResult.blob,
         mimeType: recordedResult.mimeType,
         durationMs: recordedResult.durationMs,
@@ -266,6 +351,52 @@ export function RecordModal({
                 title={isQuestionMode ? title || 'Question Prompt' : 'Your Response'}
                 compact
               />
+              {mode === 'response' && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="response-transcript-input"
+                      className="text-xs font-medium text-zinc-400"
+                    >
+                      Transcript (Optional)
+                    </label>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={isTranscribing}
+                      onClick={() => {
+                        setIsTranscribing(true);
+                        setTranscribeStatus('Starting offline Whisper...');
+                        void transcribeBlobOffline(recordedResult.blob, setTranscribeStatus)
+                          .then((text) => {
+                            setTranscript(text);
+                            setTranscribeStatus(null);
+                          })
+                          .catch((err) => {
+                            setTranscribeStatus(
+                              err instanceof Error ? err.message : 'Transcription failed.',
+                            );
+                          })
+                          .finally(() => setIsTranscribing(false));
+                      }}
+                    >
+                      <AudioLines className="h-3.5 w-3.5" />
+                      <span>{isTranscribing ? 'Transcribing...' : 'Auto-Transcribe'}</span>
+                    </Button>
+                  </div>
+                  {transcribeStatus && (
+                    <p className="text-[11px] text-indigo-300">{transcribeStatus}</p>
+                  )}
+                  <textarea
+                    id="response-transcript-input"
+                    rows={3}
+                    value={transcript}
+                    onChange={(e) => setTranscript(e.target.value)}
+                    placeholder="Click Auto-Transcribe (offline Whisper) or type/paste notes..."
+                    className="w-full rounded-lg border border-zinc-700 bg-zinc-950 p-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                  />
+                </div>
+              )}
             </div>
           ) : (
             <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">

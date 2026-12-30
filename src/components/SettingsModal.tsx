@@ -1,6 +1,7 @@
 import {
   AudioWaveform,
   Camera,
+  DownloadCloud,
   FolderOpen,
   Mic,
   RefreshCw,
@@ -42,6 +43,8 @@ export function SettingsModal() {
   const [isCopyingDefaults, setIsCopyingDefaults] = useState(false);
   const [showUninstallConfirm, setShowUninstallConfirm] = useState(false);
   const [isUninstalling, setIsUninstalling] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
 
   const directorySupported = isLocalDirectorySupported();
   const activeDirectoryLabel = storageDirectoryPath || webDirectoryHandle?.name || null;
@@ -109,6 +112,39 @@ export function SettingsModal() {
       setOpen(false);
     } finally {
       setIsUninstalling(false);
+    }
+  };
+
+  const handleUpdateApp = async () => {
+    if (!window.electronEnv?.checkForUpdate || !window.electronEnv?.installUpdate) {
+      setUpdateMessage('App auto-update is only available in the desktop executable.');
+      return;
+    }
+
+    setIsUpdating(true);
+    setUpdateMessage('Checking GitHub for latest release...');
+    try {
+      const info = await window.electronEnv.checkForUpdate();
+      if (!info.updateAvailable) {
+        setUpdateMessage(`You are already on the latest version (v${info.currentVersion}).`);
+        return;
+      }
+
+      setUpdateMessage(`Downloading v${info.latestVersion}...`);
+      const res = await window.electronEnv.installUpdate(
+        info.assetUrl,
+        info.assetName,
+        info.releaseUrl,
+      );
+      if (res.started) {
+        setUpdateMessage(`Updating to v${info.latestVersion} and restarting...`);
+      } else if (res.reason) {
+        setUpdateMessage(res.reason);
+      }
+    } catch (err) {
+      setUpdateMessage(err instanceof Error ? err.message : 'Failed to check for updates.');
+    } finally {
+      setIsUpdating(false);
     }
   };
 
@@ -241,6 +277,32 @@ export function SettingsModal() {
                 </span>
               )}
             </div>
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3.5 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <DownloadCloud className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
+                <div>
+                  <p className="text-sm font-medium text-zinc-200">Application Update</p>
+                  <p className="text-xs text-zinc-500">
+                    Check GitHub Releases and replace this executable with the latest version.
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isUpdating}
+                onClick={() => void handleUpdateApp()}
+              >
+                <DownloadCloud className="h-3.5 w-3.5" />
+                <span>{isUpdating ? 'Updating...' : 'Update App'}</span>
+              </Button>
+            </div>
+            {updateMessage && (
+              <p className="pl-6 text-xs text-indigo-300">{updateMessage}</p>
+            )}
           </div>
 
           <div className="flex items-center justify-between border-t border-zinc-800 pt-4">

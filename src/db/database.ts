@@ -70,10 +70,14 @@ export async function createResponse(
   database: InterviewPrepDatabase = db,
 ): Promise<InterviewResponse> {
   const trimmedLabel = input.label?.trim();
+  const trimmedNotes = input.notes?.trim();
+  const trimmedTranscript = input.transcript?.trim();
   const response: InterviewResponse = {
     ...input,
     id: crypto.randomUUID(),
     label: trimmedLabel || undefined,
+    notes: trimmedNotes || undefined,
+    transcript: trimmedTranscript || undefined,
     starred: false,
     createdAt: Date.now(),
   };
@@ -88,6 +92,24 @@ export async function updateResponseLabel(
 ): Promise<void> {
   const trimmed = label.trim();
   await database.responses.update(id, { label: trimmed || undefined });
+}
+
+export async function updateResponseNotes(
+  id: string,
+  notes: string,
+  database: InterviewPrepDatabase = db,
+): Promise<void> {
+  const trimmed = notes.trim();
+  await database.responses.update(id, { notes: trimmed || undefined });
+}
+
+export async function updateResponseTranscript(
+  id: string,
+  transcript: string,
+  database: InterviewPrepDatabase = db,
+): Promise<void> {
+  const trimmed = transcript.trim();
+  await database.responses.update(id, { transcript: trimmed || undefined });
 }
 
 export async function toggleResponseStar(

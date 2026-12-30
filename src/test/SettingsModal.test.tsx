@@ -82,4 +82,31 @@ describe('SettingsModal', () => {
       expect(uninstallApp).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('checks for updates and installs when a newer GitHub release exists', async () => {
+    const checkForUpdate = vi.fn().mockResolvedValue({
+      updateAvailable: true,
+      currentVersion: '1.2.1',
+      latestVersion: '1.3.0',
+      releaseUrl: 'https://github.com/ajwadali0123/interview-prep-app/releases/tag/v1.3.0',
+      assetName: 'InterviewPrep Studio 1.3.0.exe',
+      assetUrl: 'https://example.com/InterviewPrep.exe',
+    });
+    const installUpdate = vi.fn().mockResolvedValue({ started: true });
+    window.electronEnv = { platform: 'win32', checkForUpdate, installUpdate };
+
+    render(<SettingsModal />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Update App/i }));
+
+    await waitFor(() => {
+      expect(checkForUpdate).toHaveBeenCalledTimes(1);
+      expect(installUpdate).toHaveBeenCalledWith(
+        'https://example.com/InterviewPrep.exe',
+        'InterviewPrep Studio 1.3.0.exe',
+        'https://github.com/ajwadali0123/interview-prep-app/releases/tag/v1.3.0',
+      );
+      expect(screen.getByText(/Updating to v1.3.0 and restarting/i)).toBeInTheDocument();
+    });
+  });
 });

@@ -1,12 +1,13 @@
-import { Mic, Plus, Settings } from 'lucide-react';
+import { Mic, Plus, Settings, Upload } from 'lucide-react';
 import { Button } from './ui/Button';
 
 interface HeaderProps {
   onNewQuestion: () => void;
+  onImportQuestion: () => void;
   onOpenSettings: () => void;
 }
 
-export function Header({ onNewQuestion, onOpenSettings }: HeaderProps) {
+export function Header({ onNewQuestion, onImportQuestion, onOpenSettings }: HeaderProps) {
   return (
     <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-800/80 bg-zinc-950/90 px-4 sm:px-6 backdrop-blur">
       <div className="flex items-center gap-3">
@@ -24,6 +25,10 @@ export function Header({ onNewQuestion, onOpenSettings }: HeaderProps) {
       </div>
 
       <div className="flex items-center gap-2">
+        <Button variant="outline" size="sm" onClick={onImportQuestion}>
+          <Upload className="h-4 w-4" />
+          <span className="hidden sm:inline">Import</span>
+        </Button>
         <Button variant="primary" size="sm" onClick={onNewQuestion}>
           <Plus className="h-4 w-4" />
           <span>Add Question</span>

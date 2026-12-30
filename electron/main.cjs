@@ -1,8 +1,128 @@
-const { app, BrowserWindow, dialog, ipcMain, session, systemPreferences } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, session, shell, systemPreferences } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs/promises');
 const http = require('http');
+const https = require('https');
+const os = require('os');
 const path = require('path');
+
+const GITHUB_OWNER = 'ajwadali0123';
+const GITHUB_REPO = 'interview-prep-app';
+
+function compareSemver(a, b) {
+  const pa = String(a).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i += 1) {
+    if ((pa[i] || 0) > (pb[i] || 0)) return 1;
+    if ((pa[i] || 0) < (pb[i] || 0)) return -1;
+  }
+  return 0;
+}
+
+function fetchJson(url) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      url,
+      {
+        headers: {
+          'User-Agent': 'InterviewPrep-Studio',
+          Accept: 'application/vnd.github+json',
+        },
+      },
+      (res) => {
+        if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          res.resume();
+          resolve(fetchJson(res.headers.location));
+          return;
+        }
+        let raw = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          raw += chunk;
+        });
+        res.on('end', () => {
+          if (res.statusCode && res.statusCode >= 400) {
+            reject(new Error(`GitHub API error (${res.statusCode})`));
+            return;
+          }
+          try {
+            resolve(JSON.parse(raw));
+          } catch (err) {
+            reject(err);
+          }
+        });
+      },
+    );
+    req.on('error', reject);
+  });
+}
+
+function downloadFile(url, destPath) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      url,
+      {
+        headers: {
+          'User-Agent': 'InterviewPrep-Studio',
+        },
+      },
+      async (res) => {
+        if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          res.resume();
+          try {
+            await downloadFile(res.headers.location, destPath);
+            resolve();
+          } catch (err) {
+            reject(err);
+          }
+          return;
+        }
+        if (res.statusCode && res.statusCode >= 400) {
+          res.resume();
+          reject(new Error(`Download failed (${res.statusCode})`));
+          return;
+        }
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', async () => {
+          try {
+            await fs.writeFile(destPath, Buffer.concat(chunks));
+            resolve();
+          } catch (err) {
+            reject(err);
+          }
+        });
+      },
+    );
+    req.on('error', reject);
+  });
+}
+
+function pickPlatformAsset(assets) {
+  if (!Array.isArray(assets)) return null;
+  if (process.platform === 'win32') {
+    return assets.find((a) => typeof a.name === 'string' && a.name.toLowerCase().endsWith('.exe')) || null;
+  }
+  if (process.platform === 'linux') {
+    return (
+      assets.find((a) => typeof a.name === 'string' && a.name.toLowerCase().endsWith('.appimage')) ||
+      null
+    );
+  }
+  if (process.platform === 'darwin') {
+    const archTag = process.arch === 'arm64' ? 'arm64' : 'x64';
+    const zips = assets.filter(
+      (a) => typeof a.name === 'string' && a.name.toLowerCase().endsWith('.zip'),
+    );
+    return (
+      zips.find((a) => a.name.toLowerCase().includes(archTag)) ||
+      zips[0] ||
+      assets.find((a) => typeof a.name === 'string' && a.name.toLowerCase().endsWith('.dmg')) ||
+      null
+    );
+  }
+  return null;
+}
 
 function waitForServer(url, timeoutMs = 15000) {
   const start = Date.now();
@@ -235,6 +355,89 @@ app.whenReady().then(async () => {
     }, 150);
 
     return { scheduled: true, isPackaged: app.isPackaged };
+  });
+
+  ipcMain.handle('app:checkUpdate', async () => {
+    const currentVersion = app.getVersion();
+    const release = await fetchJson(
+      `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`,
+    );
+    const latestTag = String(release.tag_name || '');
+    const latestVersion = latestTag.replace(/^v/i, '');
+    const asset = pickPlatformAsset(release.assets);
+    const updateAvailable = compareSemver(latestVersion, currentVersion) > 0;
+
+    return {
+      updateAvailable,
+      currentVersion,
+      latestVersion: latestVersion || currentVersion,
+      releaseUrl: release.html_url || `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`,
+      assetName: asset?.name || null,
+      assetUrl: asset?.browser_download_url || null,
+    };
+  });
+
+  ipcMain.handle('app:installUpdate', async (_event, assetUrl, assetName, releaseUrl) => {
+    if (!app.isPackaged || !assetUrl || !assetName) {
+      if (releaseUrl) {
+        await shell.openExternal(releaseUrl);
+      }
+      return {
+        started: false,
+        reason: app.isPackaged
+          ? 'No compatible installer asset found; opened releases page.'
+          : 'Auto-replace is only available in packaged executables; opened releases page.',
+      };
+    }
+
+    const tempPath = path.join(os.tmpdir(), `interviewprep-update-${Date.now()}-${path.basename(assetName)}`);
+    await downloadFile(assetUrl, tempPath);
+
+    if (process.platform === 'win32') {
+      const currentExe = process.env.PORTABLE_EXECUTABLE_FILE || app.getPath('exe');
+      const cmd = `timeout /t 2 /nobreak >nul & move /y "${tempPath.replace(/"/g, '""')}" "${currentExe.replace(/"/g, '""')}" & start "" "${currentExe.replace(/"/g, '""')}"`;
+      const child = spawn('cmd.exe', ['/c', cmd], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      child.unref();
+      setTimeout(() => app.exit(0), 150);
+      return { started: true };
+    }
+
+    if (process.platform === 'linux' && process.env.APPIMAGE) {
+      const currentAppImage = process.env.APPIMAGE;
+      const qTemp = tempPath.replace(/'/g, `'\\''`);
+      const qDest = currentAppImage.replace(/'/g, `'\\''`);
+      const child = spawn(
+        'sh',
+        ['-c', `sleep 1 && mv -f '${qTemp}' '${qDest}' && chmod +x '${qDest}' && '${qDest}' &`],
+        { detached: true, stdio: 'ignore' },
+      );
+      child.unref();
+      setTimeout(() => app.exit(0), 150);
+      return { started: true };
+    }
+
+    if (process.platform === 'darwin' && assetName.toLowerCase().endsWith('.zip')) {
+      const exePath = app.getPath('exe');
+      const bundlePath = path.resolve(exePath, '..', '..', '..');
+      if (bundlePath.endsWith('.app')) {
+        const unpackDir = path.join(os.tmpdir(), `interviewprep-unpack-${Date.now()}`);
+        const qTemp = tempPath.replace(/'/g, `'\\''`);
+        const qUnpack = unpackDir.replace(/'/g, `'\\''`);
+        const qBundle = bundlePath.replace(/'/g, `'\\''`);
+        const script = `sleep 1 && mkdir -p '${qUnpack}' && ditto -xk '${qTemp}' '${qUnpack}' && rm -rf '${qBundle}' && mv '${qUnpack}'/*.app '${qBundle}' && rm -rf '${qTemp}' '${qUnpack}' && open -a '${qBundle}'`;
+        const child = spawn('sh', ['-c', script], { detached: true, stdio: 'ignore' });
+        child.unref();
+        setTimeout(() => app.exit(0), 150);
+        return { started: true };
+      }
+    }
+
+    await shell.openPath(tempPath);
+    return { started: true };
   });
 
   createWindow();

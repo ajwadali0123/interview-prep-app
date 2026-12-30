@@ -10,6 +10,8 @@ import {
   updateQuestionMedia,
   updateQuestionTitle,
   updateResponseLabel,
+  updateResponseNotes,
+  updateResponseTranscript,
 } from '../db/database';
 import {
   createDirectoryQuestion,
@@ -21,8 +23,11 @@ import {
   renameDirectoryResponse,
   toggleDirectoryResponseStar,
   updateDirectoryQuestionMedia,
+  updateDirectoryResponseNotes,
+  updateDirectoryResponseTranscript,
   type DirectoryTarget,
 } from '../lib/directoryStorage';
+import { parseQuestionBundle } from '../lib/questionArchive';
 import { seedNewDefaultRecordingsToDb } from '../lib/defaultRecordings';
 import { useAppStore } from '../store/useAppStore';
 import type { InterviewResponse, Question } from '../types';
@@ -236,6 +241,73 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
     [directoryTarget, dirIndex],
   );
 
+  const saveResponseNotes = useCallback(
+    async (id: string, notes: string): Promise<void> => {
+      if (!directoryTarget) {
+        await updateResponseNotes(id, notes);
+        return;
+      }
+      const nextIndex = await updateDirectoryResponseNotes(directoryTarget, dirIndex, id, notes);
+      setDirIndex(nextIndex);
+      const trimmed = notes.trim() || undefined;
+      setDirResponses((prev) => prev.map((r) => (r.id === id ? { ...r, notes: trimmed } : r)));
+    },
+    [directoryTarget, dirIndex],
+  );
+
+  const saveResponseTranscript = useCallback(
+    async (id: string, transcript: string): Promise<void> => {
+      if (!directoryTarget) {
+        await updateResponseTranscript(id, transcript);
+        return;
+      }
+      const nextIndex = await updateDirectoryResponseTranscript(
+        directoryTarget,
+        dirIndex,
+        id,
+        transcript,
+      );
+      setDirIndex(nextIndex);
+      const trimmed = transcript.trim() || undefined;
+      setDirResponses((prev) =>
+        prev.map((r) => (r.id === id ? { ...r, transcript: trimmed } : r)),
+      );
+    },
+    [directoryTarget, dirIndex],
+  );
+
+  const importQuestionBundle = useCallback(
+    async (jsonText: string): Promise<Question> => {
+      const parsed = parseQuestionBundle(jsonText);
+      const createdQuestion = await addQuestion({
+        title: parsed.question.title,
+        hasVideo: parsed.question.hasVideo,
+        mediaBlob: parsed.question.mediaBlob,
+        mimeType: parsed.question.mimeType,
+        durationMs: parsed.question.durationMs,
+      });
+
+      for (const resp of parsed.responses) {
+        const createdResp = await addResponse({
+          questionId: createdQuestion.id,
+          label: resp.label,
+          notes: resp.notes,
+          transcript: resp.transcript,
+          hasVideo: resp.hasVideo,
+          mediaBlob: resp.mediaBlob,
+          mimeType: resp.mimeType,
+          durationMs: resp.durationMs,
+        });
+        if (resp.starred) {
+          await toggleStar(createdResp.id);
+        }
+      }
+
+      return createdQuestion;
+    },
+    [addQuestion, addResponse, toggleStar],
+  );
+
   const removeResponses = useCallback(
     async (ids: string[]): Promise<void> => {
       if (!directoryTarget) {
@@ -261,6 +333,9 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
     removeQuestion,
     addResponse,
     renameResponse,
+    saveResponseNotes,
+    saveResponseTranscript,
+    importQuestionBundle,
     toggleStar,
     removeResponses,
   };

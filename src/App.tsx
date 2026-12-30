@@ -1,5 +1,5 @@
-import { Mic, Plus, Settings } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Mic, Plus, Settings, Upload } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { Header } from './components/Header';
 import { QuestionPanel } from './components/QuestionPanel';
 import { QuestionTabs } from './components/QuestionTabs';
@@ -7,6 +7,8 @@ import { RecordModal, type RecordSavePayload } from './components/RecordModal';
 import { SettingsModal } from './components/SettingsModal';
 import { Button } from './components/ui/Button';
 import { useInterviewLibrary } from './hooks/useInterviewLibrary';
+import { transcribeBlobOffline } from './lib/offlineTranscriber';
+import { serializeQuestionBundle, triggerBundleDownload } from './lib/questionArchive';
 import { useAppStore } from './store/useAppStore';
 
 export function App() {
@@ -25,6 +27,8 @@ export function App() {
   const [recordMode, setRecordMode] = useState<'question' | 'edit-question' | 'response' | null>(
     null,
   );
+  const [importError, setImportError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const {
     questions,
@@ -36,6 +40,9 @@ export function App() {
     removeQuestion,
     addResponse,
     renameResponse,
+    saveResponseNotes,
+    saveResponseTranscript,
+    importQuestionBundle,
     toggleStar,
     removeResponses,
   } = useInterviewLibrary(activeQuestionId);
@@ -79,12 +86,52 @@ export function App() {
       const created = await addResponse({
         questionId: activeQuestion.id,
         label: payload.label,
+        transcript: payload.transcript,
         hasVideo: payload.hasVideo,
         mediaBlob: payload.blob,
         mimeType: payload.mimeType,
         durationMs: payload.durationMs,
       });
       setSelectedResponseId(created.id);
+
+      if (!payload.transcript) {
+        void transcribeBlobOffline(payload.blob)
+          .then((text) => {
+            if (text.trim()) {
+              return saveResponseTranscript(created.id, text);
+            }
+          })
+          .catch(() => {
+            // Best-effort background transcription; user can retry via Transcribe button
+          });
+      }
+    }
+  };
+
+  const handleExportQuestion = async () => {
+    if (!activeQuestion) return;
+    const bundle = await serializeQuestionBundle(activeQuestion, responses);
+    const safeSlug =
+      activeQuestion.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'question';
+    triggerBundleDownload(`${safeSlug}.interviewprep.json`, bundle);
+  };
+
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportError(null);
+    try {
+      const text = await file.text();
+      const imported = await importQuestionBundle(text);
+      setActiveQuestionId(imported.id);
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : 'Failed to import question file.',
+      );
     }
   };
 
@@ -106,12 +153,22 @@ export function App() {
     <div className="flex min-h-screen flex-col bg-zinc-950 text-zinc-100">
       <Header
         onNewQuestion={() => setRecordMode('question')}
+        onImportQuestion={() => fileInputRef.current?.click()}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      {libraryError && (
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".json,.interviewprep.json,application/json"
+        className="hidden"
+        aria-label="Import question file"
+        onChange={(e) => void handleImportFileChange(e)}
+      />
+
+      {(libraryError || importError) && (
         <div className="border-b border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-200 sm:px-6">
-          {libraryError}
+          {libraryError || importError}
         </div>
       )}
 
@@ -133,10 +190,13 @@ export function App() {
             checkedResponseIds={checkedResponseIds}
             onRenameQuestion={(title) => renameQuestion(activeQuestion.id, title)}
             onRerecordQuestion={() => setRecordMode('edit-question')}
+            onExportQuestion={handleExportQuestion}
             onDeleteQuestion={handleDeleteQuestion}
             onCreateResponse={() => setRecordMode('response')}
             onSelectResponse={setSelectedResponseId}
             onRenameResponse={(id, label) => renameResponse(id, label)}
+            onSaveNotes={(id, text) => saveResponseNotes(id, text)}
+            onSaveTranscript={(id, text) => saveResponseTranscript(id, text)}
             onToggleStar={(id) => void toggleStar(id)}
             onToggleCheck={toggleResponseChecked}
             onSelectAllUnstarred={() => selectAllUnstarred(responses)}
@@ -159,6 +219,10 @@ export function App() {
               <Button variant="primary" size="lg" onClick={() => setRecordMode('question')}>
                 <Plus className="h-4 w-4" />
                 Record First Question
+              </Button>
+              <Button variant="outline" size="lg" onClick={() => fileInputRef.current?.click()}>
+                <Upload className="h-4 w-4" />
+                Import Question
               </Button>
               <Button variant="outline" size="lg" onClick={() => setSettingsOpen(true)}>
                 <Settings className="h-4 w-4" />

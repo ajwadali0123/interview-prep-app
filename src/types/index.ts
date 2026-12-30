@@ -14,6 +14,8 @@ export interface InterviewResponse {
   id: string;
   questionId: string;
   label?: string;
+  notes?: string;
+  transcript?: string;
   hasVideo: boolean;
   mediaBlob: Blob;
   mimeType: string;

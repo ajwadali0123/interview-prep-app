@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { QuestionPanel } from '../components/QuestionPanel';
+import * as offlineTranscriber from '../lib/offlineTranscriber';
 import type { InterviewResponse, Question } from '../types';
 
 const sampleQuestion: Question = {
@@ -70,8 +71,11 @@ describe('QuestionPanel', () => {
     expect(onDeleteQuestion).toHaveBeenCalledTimes(1);
   });
 
-  it('displays response playback header and star toggle when a response is selected', () => {
+  it('displays response playback header, notes editor, transcript editor, export button, and star toggle', async () => {
     const onToggleStar = vi.fn();
+    const onSaveNotes = vi.fn().mockResolvedValue(undefined);
+    const onSaveTranscript = vi.fn().mockResolvedValue(undefined);
+    const onExportQuestion = vi.fn();
 
     render(
       <QuestionPanel
@@ -80,9 +84,12 @@ describe('QuestionPanel', () => {
         selectedResponseId="r-1"
         checkedResponseIds={[]}
         onRenameQuestion={vi.fn()}
+        onExportQuestion={onExportQuestion}
         onDeleteQuestion={vi.fn()}
         onCreateResponse={vi.fn()}
         onSelectResponse={vi.fn()}
+        onSaveNotes={onSaveNotes}
+        onSaveTranscript={onSaveTranscript}
         onToggleStar={onToggleStar}
         onToggleCheck={vi.fn()}
         onSelectAllUnstarred={vi.fn()}
@@ -95,5 +102,31 @@ describe('QuestionPanel', () => {
     const starBtn = screen.getByRole('button', { name: 'Star' });
     fireEvent.click(starBtn);
     expect(onToggleStar).toHaveBeenCalledWith('r-1');
+
+    fireEvent.click(screen.getByRole('button', { name: /Export/i }));
+    expect(onExportQuestion).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    const notesArea = screen.getByPlaceholderText(/Write feedback, pacing notes/i);
+    fireEvent.change(notesArea, { target: { value: 'Slow down on the metrics part.' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Notes/i }));
+
+    await waitFor(() => {
+      expect(onSaveNotes).toHaveBeenCalledWith('r-1', 'Slow down on the metrics part.');
+    });
+
+    expect(screen.queryByRole('button', { name: 'Add Transcript' })).not.toBeInTheDocument();
+
+    // Offline Whisper transcription button
+    const spy = vi
+      .spyOn(offlineTranscriber, 'transcribeBlobOffline')
+      .mockResolvedValue('Transcribed offline via Whisper.');
+    fireEvent.click(screen.getByRole('button', { name: 'Transcribe offline' }));
+
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(onSaveTranscript).toHaveBeenCalledWith('r-1', 'Transcribed offline via Whisper.');
+    });
+    spy.mockRestore();
   });
 });

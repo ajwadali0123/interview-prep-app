@@ -174,6 +174,8 @@ export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
         id: r.id,
         questionId: r.questionId,
         label: r.label,
+        notes: r.notes,
+        transcript: r.transcript,
         hasVideo: r.hasVideo,
         mimeType: r.mimeType,
         durationMs: r.durationMs,
@@ -305,6 +307,8 @@ export async function createDirectoryResponse(
   const id = crypto.randomUUID();
   const createdAt = Date.now();
   const trimmedLabel = input.label?.trim() || undefined;
+  const trimmedNotes = input.notes?.trim() || undefined;
+  const trimmedTranscript = input.transcript?.trim() || undefined;
   const fileName = `r_${id}.${extensionFromMime(input.mimeType)}`;
 
   await saveMedia(target, fileName, input.mediaBlob);
@@ -313,6 +317,8 @@ export async function createDirectoryResponse(
     id,
     questionId: input.questionId,
     label: trimmedLabel,
+    notes: trimmedNotes,
+    transcript: trimmedTranscript,
     hasVideo: input.hasVideo,
     mimeType: input.mimeType,
     durationMs: input.durationMs,
@@ -327,9 +333,32 @@ export async function createDirectoryResponse(
   await saveIndex(target, nextIndex);
 
   return {
-    response: { ...input, id, label: trimmedLabel, starred: false, createdAt },
+    response: {
+      ...input,
+      id,
+      label: trimmedLabel,
+      notes: trimmedNotes,
+      transcript: trimmedTranscript,
+      starred: false,
+      createdAt,
+    },
     nextIndex,
   };
+}
+
+export async function updateDirectoryResponseNotes(
+  target: DirectoryTarget,
+  index: LibraryIndex,
+  id: string,
+  notes: string,
+): Promise<LibraryIndex> {
+  const trimmed = notes.trim() || undefined;
+  const nextIndex: LibraryIndex = {
+    ...index,
+    responses: index.responses.map((r) => (r.id === id ? { ...r, notes: trimmed } : r)),
+  };
+  await saveIndex(target, nextIndex);
+  return nextIndex;
 }
 
 export async function renameDirectoryResponse(
@@ -342,6 +371,21 @@ export async function renameDirectoryResponse(
   const nextIndex: LibraryIndex = {
     ...index,
     responses: index.responses.map((r) => (r.id === id ? { ...r, label: trimmed } : r)),
+  };
+  await saveIndex(target, nextIndex);
+  return nextIndex;
+}
+
+export async function updateDirectoryResponseTranscript(
+  target: DirectoryTarget,
+  index: LibraryIndex,
+  id: string,
+  transcript: string,
+): Promise<LibraryIndex> {
+  const trimmed = transcript.trim() || undefined;
+  const nextIndex: LibraryIndex = {
+    ...index,
+    responses: index.responses.map((r) => (r.id === id ? { ...r, transcript: trimmed } : r)),
   };
   await saveIndex(target, nextIndex);
   return nextIndex;

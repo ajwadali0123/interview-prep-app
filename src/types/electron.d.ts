@@ -12,6 +12,8 @@ export interface StoredResponseMeta {
   id: string;
   questionId: string;
   label?: string;
+  notes?: string;
+  transcript?: string;
   hasVideo: boolean;
   mimeType: string;
   durationMs: number;
@@ -39,11 +41,26 @@ export interface ElectronFSBridge {
   deleteMediaFiles: (dirPath: string, fileNames: string[]) => Promise<void>;
 }
 
+export interface AppUpdateInfo {
+  updateAvailable: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  releaseUrl: string;
+  assetName: string | null;
+  assetUrl: string | null;
+}
+
 declare global {
   interface Window {
     electronEnv?: {
       platform: string;
       uninstallApp?: () => Promise<{ scheduled: boolean; isPackaged: boolean }>;
+      checkForUpdate?: () => Promise<AppUpdateInfo>;
+      installUpdate?: (
+        assetUrl: string | null,
+        assetName: string | null,
+        releaseUrl: string,
+      ) => Promise<{ started: boolean; reason?: string }>;
     };
     electronFS?: ElectronFSBridge;
   }
