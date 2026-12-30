@@ -7,6 +7,7 @@ import {
   deleteResponses,
   getResponsesSortedByDate,
   toggleResponseStar,
+  updateQuestionMedia,
   updateQuestionTitle,
   updateResponseLabel,
 } from '../db/database';
@@ -103,5 +104,22 @@ describe('InterviewPrepDatabase', () => {
     await deleteResponses([r1.id], testDb);
     const remaining = await getResponsesSortedByDate(q.id, testDb);
     expect(remaining.map((r) => r.id)).toEqual([r2.id]);
+
+    // Re-recording question updates media & title while preserving responses
+    await updateQuestionMedia(
+      q.id,
+      {
+        title: 'System Design v2',
+        hasVideo: true,
+        mediaBlob: new Blob(['q2'], { type: 'video/webm' }),
+        mimeType: 'video/webm',
+        durationMs: 9000,
+      },
+      testDb,
+    );
+    const updatedQ = await testDb.questions.get(q.id);
+    expect(updatedQ?.title).toBe('System Design v2');
+    expect(updatedQ?.hasVideo).toBe(true);
+    expect(await testDb.responses.where('questionId').equals(q.id).count()).toBe(1);
   });
 });

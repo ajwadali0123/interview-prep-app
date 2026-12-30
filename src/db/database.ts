@@ -40,6 +40,21 @@ export async function updateQuestionTitle(
   await database.questions.update(id, { title: trimmed });
 }
 
+export async function updateQuestionMedia(
+  id: string,
+  media: Pick<Question, 'hasVideo' | 'mediaBlob' | 'mimeType' | 'durationMs'> & { title?: string },
+  database: InterviewPrepDatabase = db,
+): Promise<void> {
+  const trimmedTitle = media.title?.trim();
+  await database.questions.update(id, {
+    hasVideo: media.hasVideo,
+    mediaBlob: media.mediaBlob,
+    mimeType: media.mimeType,
+    durationMs: media.durationMs,
+    ...(trimmedTitle ? { title: trimmedTitle } : {}),
+  });
+}
+
 export async function deleteQuestion(
   id: string,
   database: InterviewPrepDatabase = db,

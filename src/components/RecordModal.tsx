@@ -30,7 +30,7 @@ export interface RecordSavePayload {
 interface RecordModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  mode: 'question' | 'response';
+  mode: 'question' | 'edit-question' | 'response';
   questionTitle?: string;
   question?: Question | null;
   onSave: (payload: RecordSavePayload) => Promise<void>;
@@ -80,8 +80,10 @@ export function RecordModal({
 
   useEffect(() => {
     if (open) {
-      setTitle('');
-      setEnableVideo(mode === 'response');
+      setTitle(mode === 'edit-question' ? (question?.title ?? '') : '');
+      setEnableVideo(
+        mode === 'response' ? true : mode === 'edit-question' ? Boolean(question?.hasVideo) : false,
+      );
       setShowDiscardConfirm(false);
       setShowQuestionPlayer(false);
       setReadyForPreview(true);
@@ -91,7 +93,7 @@ export function RecordModal({
       setShowQuestionPlayer(false);
       reset();
     }
-  }, [open, mode, reset]);
+  }, [open, mode, question, reset]);
 
   useEffect(() => {
     if (open && readyForPreview) {
@@ -105,12 +107,14 @@ export function RecordModal({
     }
   }, [stream]);
 
+  const isQuestionMode = mode === 'question' || mode === 'edit-question';
+
   const handleSave = async () => {
     if (!recordedResult) return;
     setIsSaving(true);
     try {
       await onSave({
-        title: mode === 'question' ? title.trim() || 'Untitled Question' : undefined,
+        title: isQuestionMode ? title.trim() || 'Untitled Question' : undefined,
         label: mode === 'response' ? title.trim() || undefined : undefined,
         blob: recordedResult.blob,
         mimeType: recordedResult.mimeType,
@@ -144,14 +148,18 @@ export function RecordModal({
   };
 
   const modalTitle =
-    mode === 'question'
-      ? 'Record New Question'
-      : `Record Response${questionTitle ? `: ${questionTitle}` : ''}`;
+    mode === 'edit-question'
+      ? 'Re-record Question'
+      : mode === 'question'
+        ? 'Record New Question'
+        : `Record Response${questionTitle ? `: ${questionTitle}` : ''}`;
 
   const modalDesc =
-    mode === 'question'
-      ? 'Give your question a title and record an audio (or optional video) prompt.'
-      : 'Recording with your configured microphone and camera.';
+    mode === 'edit-question'
+      ? 'Record a new audio (or optional video) prompt. Existing responses will be kept.'
+      : mode === 'question'
+        ? 'Give your question a title and record an audio (or optional video) prompt.'
+        : 'Recording with your configured microphone and camera.';
 
   return (
     <>
@@ -160,7 +168,7 @@ export function RecordModal({
         <div className="space-y-4">
           <div className="space-y-1.5">
             <label htmlFor="question-title-input" className="text-xs font-medium text-zinc-300">
-              {mode === 'question' ? 'Question Title' : 'Response Label (Optional)'}
+              {isQuestionMode ? 'Question Title' : 'Response Label (Optional)'}
             </label>
             <input
               id="question-title-input"
@@ -168,7 +176,7 @@ export function RecordModal({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={
-                mode === 'question'
+                isQuestionMode
                   ? 'e.g., Tell me about a challenging system design...'
                   : 'e.g., STAR method take, Concise version...'
               }
@@ -213,7 +221,7 @@ export function RecordModal({
               <div>
                 <p className="text-sm font-medium text-zinc-200">Include Camera Video</p>
                 <p className="text-xs text-zinc-500">
-                  {mode === 'question'
+                  {isQuestionMode
                     ? 'Optional for questions — audio is always recorded'
                     : 'Uses your default or selected camera from Settings'}
                 </p>
@@ -255,7 +263,7 @@ export function RecordModal({
                 blob={recordedResult.blob}
                 hasVideo={recordedResult.hasVideo}
                 durationMs={recordedResult.durationMs}
-                title={mode === 'question' ? title || 'New Question' : 'Your Response'}
+                title={isQuestionMode ? title || 'Question Prompt' : 'Your Response'}
                 compact
               />
             </div>
@@ -348,7 +356,13 @@ export function RecordModal({
                     disabled={isSaving}
                   >
                     <Save className="h-4 w-4" />
-                    {isSaving ? 'Saving...' : mode === 'question' ? 'Save Question' : 'Save Response'}
+                    {isSaving
+                      ? 'Saving...'
+                      : mode === 'edit-question'
+                        ? 'Update Question'
+                        : mode === 'question'
+                          ? 'Save Question'
+                          : 'Save Response'}
                   </Button>
                 </>
               )}

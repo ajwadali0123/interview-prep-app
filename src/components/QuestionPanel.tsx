@@ -1,4 +1,4 @@
-import { Check, Pencil, PlayCircle, Star, Trash2, Video } from 'lucide-react';
+import { Check, Pencil, PlayCircle, RotateCcw, Star, Trash2, Video } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { formatDate, formatDuration } from '../lib/utils';
 import type { InterviewResponse, Question } from '../types';
@@ -12,6 +12,7 @@ interface QuestionPanelProps {
   selectedResponseId: string | null;
   checkedResponseIds: string[];
   onRenameQuestion: (title: string) => Promise<void>;
+  onRerecordQuestion?: () => void;
   onDeleteQuestion: () => Promise<void>;
   onCreateResponse: () => void;
   onSelectResponse: (id: string) => void;
@@ -29,6 +30,7 @@ export function QuestionPanel({
   selectedResponseId,
   checkedResponseIds,
   onRenameQuestion,
+  onRerecordQuestion,
   onDeleteQuestion,
   onCreateResponse,
   onSelectResponse,
@@ -108,6 +110,12 @@ export function QuestionPanel({
           </div>
 
           <div className="flex items-center gap-2">
+            {onRerecordQuestion && (
+              <Button variant="outline" size="md" onClick={onRerecordQuestion}>
+                <RotateCcw className="h-4 w-4" />
+                <span>Re-record Question</span>
+              </Button>
+            )}
             <Button variant="primary" size="md" onClick={onCreateResponse}>
               <Video className="h-4 w-4" />
               <span>Create Response</span>

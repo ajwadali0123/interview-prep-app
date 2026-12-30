@@ -7,6 +7,7 @@ import {
   deleteQuestion,
   deleteResponses,
   toggleResponseStar,
+  updateQuestionMedia,
   updateQuestionTitle,
   updateResponseLabel,
 } from '../db/database';
@@ -19,6 +20,7 @@ import {
   renameDirectoryQuestion,
   renameDirectoryResponse,
   toggleDirectoryResponseStar,
+  updateDirectoryQuestionMedia,
   type DirectoryTarget,
 } from '../lib/directoryStorage';
 import { seedNewDefaultRecordingsToDb } from '../lib/defaultRecordings';
@@ -144,6 +146,38 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
     [directoryTarget, dirIndex],
   );
 
+  const replaceQuestionMedia = useCallback(
+    async (
+      id: string,
+      media: Pick<Question, 'hasVideo' | 'mediaBlob' | 'mimeType' | 'durationMs'> & {
+        title?: string;
+      },
+    ): Promise<void> => {
+      if (!directoryTarget) {
+        await updateQuestionMedia(id, media);
+        return;
+      }
+      const nextIndex = await updateDirectoryQuestionMedia(directoryTarget, dirIndex, id, media);
+      setDirIndex(nextIndex);
+      const trimmedTitle = media.title?.trim();
+      setDirQuestions((prev) =>
+        prev.map((q) =>
+          q.id === id
+            ? {
+                ...q,
+                title: trimmedTitle || q.title,
+                hasVideo: media.hasVideo,
+                mediaBlob: media.mediaBlob,
+                mimeType: media.mimeType,
+                durationMs: media.durationMs,
+              }
+            : q,
+        ),
+      );
+    },
+    [directoryTarget, dirIndex],
+  );
+
   const removeQuestion = useCallback(
     async (id: string): Promise<void> => {
       if (!directoryTarget) {
@@ -223,6 +257,7 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
     isUsingCustomDirectory: directoryTarget !== null,
     addQuestion,
     renameQuestion,
+    replaceQuestionMedia,
     removeQuestion,
     addResponse,
     renameResponse,

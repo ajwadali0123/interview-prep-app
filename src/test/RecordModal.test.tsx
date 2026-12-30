@@ -128,4 +128,43 @@ describe('RecordModal discard confirmation', () => {
     expect(screen.getByText('Audio only')).toBeInTheDocument();
     expect(screen.getByText('0:04')).toBeInTheDocument();
   });
+
+  it('pre-fills title and saves updated question in edit-question mode', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const question = {
+      id: 'q-1',
+      title: 'Original Question',
+      hasVideo: false,
+      mediaBlob: new Blob(['q-audio'], { type: 'audio/webm' }),
+      mimeType: 'audio/webm',
+      durationMs: 4000,
+      createdAt: 1735500000000,
+    };
+
+    render(
+      <RecordModal
+        open
+        onOpenChange={vi.fn()}
+        mode="edit-question"
+        question={question}
+        onSave={onSave}
+      />,
+    );
+
+    expect(screen.getByText('Re-record Question')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Original Question')).toBeInTheDocument();
+
+    const startBtn = await screen.findByRole('button', { name: /Start Recording/i });
+    fireEvent.click(startBtn);
+    fireEvent.click(screen.getByRole('button', { name: /Stop Recording/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Update Question/i }));
+
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Original Question',
+        }),
+      );
+    });
+  });
 });

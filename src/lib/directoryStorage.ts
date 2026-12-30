@@ -242,6 +242,40 @@ export async function renameDirectoryQuestion(
   return nextIndex;
 }
 
+export async function updateDirectoryQuestionMedia(
+  target: DirectoryTarget,
+  index: LibraryIndex,
+  id: string,
+  media: Pick<Question, 'hasVideo' | 'mediaBlob' | 'mimeType' | 'durationMs'> & { title?: string },
+): Promise<LibraryIndex> {
+  const existing = index.questions.find((q) => q.id === id);
+  const newFileName = `q_${id}.${extensionFromMime(media.mimeType)}`;
+  await saveMedia(target, newFileName, media.mediaBlob);
+
+  if (existing && existing.fileName !== newFileName) {
+    await deleteMedia(target, [existing.fileName]);
+  }
+
+  const trimmedTitle = media.title?.trim();
+  const nextIndex: LibraryIndex = {
+    ...index,
+    questions: index.questions.map((q) =>
+      q.id === id
+        ? {
+            ...q,
+            title: trimmedTitle || q.title,
+            hasVideo: media.hasVideo,
+            mimeType: media.mimeType,
+            durationMs: media.durationMs,
+            fileName: newFileName,
+          }
+        : q,
+    ),
+  };
+  await saveIndex(target, nextIndex);
+  return nextIndex;
+}
+
 export async function deleteDirectoryQuestion(
   target: DirectoryTarget,
   index: LibraryIndex,

@@ -22,7 +22,9 @@ export function App() {
   const clearCheckedResponses = useAppStore((s) => s.clearCheckedResponses);
   const setCheckedResponseIds = useAppStore((s) => s.setCheckedResponseIds);
 
-  const [recordMode, setRecordMode] = useState<'question' | 'response' | null>(null);
+  const [recordMode, setRecordMode] = useState<'question' | 'edit-question' | 'response' | null>(
+    null,
+  );
 
   const {
     questions,
@@ -30,6 +32,7 @@ export function App() {
     libraryError,
     addQuestion,
     renameQuestion,
+    replaceQuestionMedia,
     removeQuestion,
     addResponse,
     renameResponse,
@@ -64,6 +67,14 @@ export function App() {
         durationMs: payload.durationMs,
       });
       setActiveQuestionId(created.id);
+    } else if (recordMode === 'edit-question' && activeQuestion) {
+      await replaceQuestionMedia(activeQuestion.id, {
+        title: payload.title,
+        hasVideo: payload.hasVideo,
+        mediaBlob: payload.blob,
+        mimeType: payload.mimeType,
+        durationMs: payload.durationMs,
+      });
     } else if (recordMode === 'response' && activeQuestion) {
       const created = await addResponse({
         questionId: activeQuestion.id,
@@ -121,6 +132,7 @@ export function App() {
             selectedResponseId={selectedResponseId}
             checkedResponseIds={checkedResponseIds}
             onRenameQuestion={(title) => renameQuestion(activeQuestion.id, title)}
+            onRerecordQuestion={() => setRecordMode('edit-question')}
             onDeleteQuestion={handleDeleteQuestion}
             onCreateResponse={() => setRecordMode('response')}
             onSelectResponse={setSelectedResponseId}
@@ -164,7 +176,9 @@ export function App() {
         }}
         mode={recordMode ?? 'question'}
         questionTitle={activeQuestion?.title}
-        question={recordMode === 'response' ? activeQuestion : null}
+        question={
+          recordMode === 'response' || recordMode === 'edit-question' ? activeQuestion : null
+        }
         onSave={handleSaveRecording}
       />
 
