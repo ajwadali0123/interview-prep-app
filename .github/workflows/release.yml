@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to attach assets to (e.g., v1.1.0)'
+        description: 'Release tag to attach assets to (e.g., v1.3.0)'
         required: false
-        default: 'v1.1.0'
+        default: 'v1.3.0'
 
 permissions:
   contents: write
@@ -20,8 +20,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15-intel
-            platform: mac
           - os: windows-latest
             platform: win
           - os: ubuntu-latest
@@ -39,12 +37,6 @@ jobs:
 
       - run: npm ci
 
-      - name: Build macOS (.dmg & .zip)
-        if: matrix.platform == 'mac'
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-        run: npm run build && npx electron-builder --mac --publish never
-
       - name: Build Windows (portable .exe)
         if: matrix.platform == 'win'
         run: npm run build && npx electron-builder --win portable --publish never
@@ -58,8 +50,6 @@ jobs:
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           files: |
-            release/*.dmg
-            release/*.zip
             release/*.exe
             release/*.AppImage
         env:
