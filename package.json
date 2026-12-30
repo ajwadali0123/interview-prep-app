@@ -1,6 +1,6 @@
 {
   "name": "interview-prep-app",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Cross-platform interview preparation app with audio/video question tabs, response recording, media playback, and starred response management.",
   "main": "electron/main.cjs",
   "scripts": {
