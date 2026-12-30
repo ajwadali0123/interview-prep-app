@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, session } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, session, systemPreferences } = require('electron');
 const fs = require('fs/promises');
 const http = require('http');
 const path = require('path');
@@ -58,8 +58,17 @@ async function createWindow() {
   }
 }
 
-app.whenReady().then(() => {
-  // Allow microphone and camera access in Electron on both Linux and Windows
+app.whenReady().then(async () => {
+  if (process.platform === 'darwin' && systemPreferences.askForMediaAccess) {
+    try {
+      await systemPreferences.askForMediaAccess('microphone');
+      await systemPreferences.askForMediaAccess('camera');
+    } catch {
+      // Ignore if denied or unavailable
+    }
+  }
+
+  // Allow microphone and camera access in Electron on Linux, Windows, and macOS
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
     if (permission === 'media' || permission === 'mediaKeySystem') {
       callback(true);
