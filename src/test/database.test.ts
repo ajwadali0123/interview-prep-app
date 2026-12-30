@@ -8,6 +8,7 @@ import {
   getResponsesSortedByDate,
   toggleResponseStar,
   updateQuestionTitle,
+  updateResponseLabel,
 } from '../db/database';
 
 describe('InterviewPrepDatabase', () => {
@@ -95,6 +96,9 @@ describe('InterviewPrepDatabase', () => {
 
     const starredNow = await toggleResponseStar(r2.id, testDb);
     expect(starredNow).toBe(true);
+
+    await updateResponseLabel(r2.id, 'Best Architecture Take', testDb);
+    expect((await testDb.responses.get(r2.id))?.label).toBe('Best Architecture Take');
 
     await deleteResponses([r1.id], testDb);
     const remaining = await getResponsesSortedByDate(q.id, testDb);

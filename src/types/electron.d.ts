@@ -11,6 +11,7 @@ export interface StoredQuestionMeta {
 export interface StoredResponseMeta {
   id: string;
   questionId: string;
+  label?: string;
   hasVideo: boolean;
   mimeType: string;
   durationMs: number;
@@ -32,6 +33,7 @@ export interface LoadedLibraryPayload {
 export interface ElectronFSBridge {
   pickDirectory: () => Promise<string | null>;
   loadLibrary: (dirPath: string) => Promise<LoadedLibraryPayload>;
+  loadDefaultLibrary: () => Promise<LoadedLibraryPayload>;
   saveLibraryIndex: (dirPath: string, indexData: LibraryIndex) => Promise<void>;
   saveMediaFile: (dirPath: string, fileName: string, bytes: Uint8Array) => Promise<void>;
   deleteMediaFiles: (dirPath: string, fileNames: string[]) => Promise<void>;

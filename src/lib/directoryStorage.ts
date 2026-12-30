@@ -173,6 +173,7 @@ export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
       responses.push({
         id: r.id,
         questionId: r.questionId,
+        label: r.label,
         hasVideo: r.hasVideo,
         mimeType: r.mimeType,
         durationMs: r.durationMs,
@@ -269,6 +270,7 @@ export async function createDirectoryResponse(
 ): Promise<{ response: InterviewResponse; nextIndex: LibraryIndex }> {
   const id = crypto.randomUUID();
   const createdAt = Date.now();
+  const trimmedLabel = input.label?.trim() || undefined;
   const fileName = `r_${id}.${extensionFromMime(input.mimeType)}`;
 
   await saveMedia(target, fileName, input.mediaBlob);
@@ -276,6 +278,7 @@ export async function createDirectoryResponse(
   const meta: StoredResponseMeta = {
     id,
     questionId: input.questionId,
+    label: trimmedLabel,
     hasVideo: input.hasVideo,
     mimeType: input.mimeType,
     durationMs: input.durationMs,
@@ -290,9 +293,24 @@ export async function createDirectoryResponse(
   await saveIndex(target, nextIndex);
 
   return {
-    response: { ...input, id, starred: false, createdAt },
+    response: { ...input, id, label: trimmedLabel, starred: false, createdAt },
     nextIndex,
   };
+}
+
+export async function renameDirectoryResponse(
+  target: DirectoryTarget,
+  index: LibraryIndex,
+  id: string,
+  label: string,
+): Promise<LibraryIndex> {
+  const trimmed = label.trim() || undefined;
+  const nextIndex: LibraryIndex = {
+    ...index,
+    responses: index.responses.map((r) => (r.id === id ? { ...r, label: trimmed } : r)),
+  };
+  await saveIndex(target, nextIndex);
+  return nextIndex;
 }
 
 export async function toggleDirectoryResponseStar(
@@ -325,5 +343,43 @@ export async function deleteDirectoryResponses(
   };
   await saveIndex(target, nextIndex);
   await deleteMedia(target, filesToDelete);
+  return nextIndex;
+}
+
+export async function copyDefaultRecordingsToDirectory(
+  target: DirectoryTarget,
+  defaults: {
+    questions: Question[];
+    responses: InterviewResponse[];
+    index: LibraryIndex;
+  },
+): Promise<LibraryIndex> {
+  const existing = await loadDirectoryLibrary(target);
+  const existingQuestionIds = new Set(existing.index.questions.map((q) => q.id));
+  const existingResponseIds = new Set(existing.index.responses.map((r) => r.id));
+
+  const mergedQuestions = [...existing.index.questions];
+  for (const qMeta of defaults.index.questions) {
+    if (existingQuestionIds.has(qMeta.id)) continue;
+    const q = defaults.questions.find((item) => item.id === qMeta.id);
+    if (!q) continue;
+    await saveMedia(target, qMeta.fileName, q.mediaBlob);
+    mergedQuestions.push(qMeta);
+  }
+
+  const mergedResponses = [...existing.index.responses];
+  for (const rMeta of defaults.index.responses) {
+    if (existingResponseIds.has(rMeta.id)) continue;
+    const r = defaults.responses.find((item) => item.id === rMeta.id);
+    if (!r) continue;
+    await saveMedia(target, rMeta.fileName, r.mediaBlob);
+    mergedResponses.push(rMeta);
+  }
+
+  const nextIndex: LibraryIndex = {
+    questions: mergedQuestions,
+    responses: mergedResponses,
+  };
+  await saveIndex(target, nextIndex);
   return nextIndex;
 }

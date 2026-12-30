@@ -1,7 +1,13 @@
 import { AudioWaveform, Camera, FolderOpen, Mic, RefreshCw, RotateCcw } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useMediaDevices } from '../hooks/useMediaDevices';
-import { isLocalDirectorySupported, pickLocalDirectory } from '../lib/directoryStorage';
+import { loadDefaultRecordings } from '../lib/defaultRecordings';
+import {
+  copyDefaultRecordingsToDirectory,
+  isLocalDirectorySupported,
+  pickLocalDirectory,
+  type DirectoryTarget,
+} from '../lib/directoryStorage';
 import { useAppStore } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Dialog, DialogContent } from './ui/Dialog';
@@ -22,23 +28,47 @@ export function SettingsModal() {
   const setStorageDirectoryPath = useAppStore((s) => s.setStorageDirectoryPath);
   const setWebDirectoryHandle = useAppStore((s) => s.setWebDirectoryHandle);
 
+  const [pendingDirectory, setPendingDirectory] = useState<DirectoryTarget | null>(null);
+  const [isCopyingDefaults, setIsCopyingDefaults] = useState(false);
+
   const directorySupported = isLocalDirectorySupported();
   const activeDirectoryLabel = storageDirectoryPath || webDirectoryHandle?.name || null;
+
+  const applyDirectoryTarget = (picked: DirectoryTarget) => {
+    if (picked.kind === 'electron') {
+      setWebDirectoryHandle(null);
+      setStorageDirectoryPath(picked.path);
+    } else {
+      setStorageDirectoryPath(null);
+      setWebDirectoryHandle(picked.handle);
+    }
+  };
 
   const handleChooseDirectory = async () => {
     try {
       const picked = await pickLocalDirectory();
       if (!picked) return;
-      if (picked.kind === 'electron') {
-        setWebDirectoryHandle(null);
-        setStorageDirectoryPath(picked.path);
-      } else {
-        setStorageDirectoryPath(null);
-        setWebDirectoryHandle(picked.handle);
-      }
+      setPendingDirectory(picked);
     } catch {
       // User cancelled picker
     }
+  };
+
+  const handleConfirmDirectoryChoice = async (copyDefaults: boolean) => {
+    if (!pendingDirectory) return;
+    if (copyDefaults) {
+      setIsCopyingDefaults(true);
+      try {
+        const defaults = await loadDefaultRecordings();
+        if (defaults.questions.length > 0) {
+          await copyDefaultRecordingsToDirectory(pendingDirectory, defaults);
+        }
+      } finally {
+        setIsCopyingDefaults(false);
+      }
+    }
+    applyDirectoryTarget(pendingDirectory);
+    setPendingDirectory(null);
   };
 
   const handleResetDirectory = () => {
@@ -69,7 +99,8 @@ export function SettingsModal() {
   ];
 
   return (
-    <Dialog open={isOpen} onOpenChange={setOpen}>
+    <>
+      <Dialog open={isOpen} onOpenChange={setOpen}>
       <DialogContent
         title="Audio & Video Settings"
         description="Choose which microphone and camera are used when recording questions and responses."
@@ -194,5 +225,45 @@ export function SettingsModal() {
         </div>
       </DialogContent>
     </Dialog>
+
+    <Dialog
+      open={pendingDirectory !== null}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !isCopyingDefaults) setPendingDirectory(null);
+      }}
+    >
+      <DialogContent
+        title="Copy Default Recordings?"
+        description="Would you like to save the default interview questions and recordings to this directory as well?"
+        className="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="truncate rounded-md border border-zinc-800 bg-zinc-950/70 px-2.5 py-1.5 font-mono text-xs text-zinc-300">
+            {pendingDirectory?.kind === 'electron'
+              ? pendingDirectory.path
+              : pendingDirectory?.handle.name}
+          </p>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isCopyingDefaults}
+              onClick={() => void handleConfirmDirectoryChoice(false)}
+            >
+              No, Just Switch
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={isCopyingDefaults}
+              onClick={() => void handleConfirmDirectoryChoice(true)}
+            >
+              {isCopyingDefaults ? 'Copying...' : 'Yes, Save Defaults'}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  </>
   );
 }

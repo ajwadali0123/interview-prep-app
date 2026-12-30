@@ -13,8 +13,8 @@ const makeQuestion = (id: string, title: string, hasVideo = false): Question => 
   createdAt: Date.now(),
 });
 
-describe('QuestionTabs', () => {
-  it('renders a tab for each question and triggers selection and new tab callbacks', () => {
+describe('QuestionTabs (dropdown selector)', () => {
+  it('renders a compact dropdown for questions and triggers new question action', () => {
     const questions = [
       makeQuestion('q1', 'Behavioral Intro', false),
       makeQuestion('q2', 'System Design', true),
@@ -31,19 +31,18 @@ describe('QuestionTabs', () => {
       />,
     );
 
-    const tab1 = screen.getByRole('tab', { name: /Behavioral Intro/i });
-    const tab2 = screen.getByRole('tab', { name: /System Design/i });
-    expect(tab1).toHaveAttribute('aria-selected', 'true');
-    expect(tab2).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByText('Questions (2)')).toBeInTheDocument();
+    const trigger = screen.getByRole('combobox', { name: 'Select Question' });
+    expect(trigger).toHaveTextContent('Behavioral Intro');
 
-    // Radix Tabs triggers onValueChange on pointerDown/mouseDown + focus/click
-    fireEvent.mouseDown(tab2);
-    fireEvent.click(tab2);
-    if (onSelectQuestion.mock.calls.length > 0) {
-      expect(onSelectQuestion).toHaveBeenCalledWith('q2');
-    }
-
-    fireEvent.click(screen.getByRole('button', { name: /New Tab/i }));
+    fireEvent.click(screen.getByRole('button', { name: /New Question/i }));
     expect(onNewQuestion).toHaveBeenCalledTimes(1);
+
+    // Open dropdown and verify New Question option is also inside the menu
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const menuOption = screen.getByRole('option', { name: 'New Question' });
+    fireEvent.click(menuOption);
+    expect(onNewQuestion).toHaveBeenCalledTimes(2);
+    expect(onSelectQuestion).not.toHaveBeenCalled();
   });
 });

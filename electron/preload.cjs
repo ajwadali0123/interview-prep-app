@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('electronEnv', {
 contextBridge.exposeInMainWorld('electronFS', {
   pickDirectory: () => ipcRenderer.invoke('fs:pickDirectory'),
   loadLibrary: (dirPath) => ipcRenderer.invoke('fs:loadLibrary', dirPath),
+  loadDefaultLibrary: () => ipcRenderer.invoke('fs:loadDefaultLibrary'),
   saveLibraryIndex: (dirPath, indexData) =>
     ipcRenderer.invoke('fs:saveLibraryIndex', dirPath, indexData),
   saveMediaFile: (dirPath, fileName, bytes) =>

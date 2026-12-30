@@ -1,8 +1,17 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { createQuestion, createResponse, db } from '../db/database';
 import { useAppStore } from '../store/useAppStore';
+
+vi.mock('../lib/defaultRecordings', () => ({
+  seedNewDefaultRecordingsToDb: vi.fn().mockResolvedValue([]),
+  loadDefaultRecordings: vi.fn().mockResolvedValue({
+    questions: [],
+    responses: [],
+    index: { questions: [], responses: [] },
+  }),
+}));
 
 describe('App integration', () => {
   beforeEach(async () => {
@@ -11,6 +20,7 @@ describe('App integration', () => {
     useAppStore.setState({
       audioInputId: 'default',
       videoInputId: 'default',
+      defaultRecordingsSeeded: true,
       activeQuestionId: null,
       selectedResponseId: null,
       checkedResponseIds: [],
@@ -53,7 +63,9 @@ describe('App integration', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('tab', { name: /Why this company\?/i })).toBeInTheDocument();
+    expect(await screen.findByRole('combobox', { name: 'Select Question' })).toHaveTextContent(
+      'Why this company?',
+    );
     expect(await screen.findByText('Responses (2)')).toBeInTheDocument();
 
     // Select all unstarred -> only 1 should be selected

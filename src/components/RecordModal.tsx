@@ -20,6 +20,7 @@ import { Switch } from './ui/Switch';
 
 export interface RecordSavePayload {
   title?: string;
+  label?: string;
   blob: Blob;
   mimeType: string;
   durationMs: number;
@@ -110,6 +111,7 @@ export function RecordModal({
     try {
       await onSave({
         title: mode === 'question' ? title.trim() || 'Untitled Question' : undefined,
+        label: mode === 'response' ? title.trim() || undefined : undefined,
         blob: recordedResult.blob,
         mimeType: recordedResult.mimeType,
         durationMs: recordedResult.durationMs,
@@ -156,21 +158,23 @@ export function RecordModal({
       <Dialog open={open} onOpenChange={handleRequestClose}>
         <DialogContent title={modalTitle} description={modalDesc} className="max-w-2xl">
         <div className="space-y-4">
-          {mode === 'question' && (
-            <div className="space-y-1.5">
-              <label htmlFor="question-title-input" className="text-xs font-medium text-zinc-300">
-                Question Title
-              </label>
-              <input
-                id="question-title-input"
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g., Tell me about a challenging system design..."
-                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-              />
-            </div>
-          )}
+          <div className="space-y-1.5">
+            <label htmlFor="question-title-input" className="text-xs font-medium text-zinc-300">
+              {mode === 'question' ? 'Question Title' : 'Response Label (Optional)'}
+            </label>
+            <input
+              id="question-title-input"
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={
+                mode === 'question'
+                  ? 'e.g., Tell me about a challenging system design...'
+                  : 'e.g., STAR method take, Concise version...'
+              }
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+            />
+          </div>
 
           {mode === 'response' && question && (
             <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3.5 py-2.5">

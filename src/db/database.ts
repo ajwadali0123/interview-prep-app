@@ -54,14 +54,25 @@ export async function createResponse(
   input: Omit<InterviewResponse, 'id' | 'createdAt' | 'starred'>,
   database: InterviewPrepDatabase = db,
 ): Promise<InterviewResponse> {
+  const trimmedLabel = input.label?.trim();
   const response: InterviewResponse = {
     ...input,
     id: crypto.randomUUID(),
+    label: trimmedLabel || undefined,
     starred: false,
     createdAt: Date.now(),
   };
   await database.responses.add(response);
   return response;
+}
+
+export async function updateResponseLabel(
+  id: string,
+  label: string,
+  database: InterviewPrepDatabase = db,
+): Promise<void> {
+  const trimmed = label.trim();
+  await database.responses.update(id, { label: trimmed || undefined });
 }
 
 export async function toggleResponseStar(

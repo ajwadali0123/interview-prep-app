@@ -38,6 +38,7 @@ describe('SettingsModal', () => {
     window.electronFS = {
       pickDirectory: vi.fn().mockResolvedValue('/home/user/InterviewRecordings'),
       loadLibrary: vi.fn(),
+      loadDefaultLibrary: vi.fn(),
       saveLibraryIndex: vi.fn(),
       saveMediaFile: vi.fn(),
       deleteMediaFiles: vi.fn(),
@@ -58,6 +59,9 @@ describe('SettingsModal', () => {
     expect(useAppStore.getState().noiseSuppressionEnabled).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: /Choose Folder/i }));
+    expect(await screen.findByText('Copy Default Recordings?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /No, Just Switch/i }));
+
     await waitFor(() => {
       expect(useAppStore.getState().storageDirectoryPath).toBe('/home/user/InterviewRecordings');
     });

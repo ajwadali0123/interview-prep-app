@@ -15,6 +15,7 @@ interface QuestionPanelProps {
   onDeleteQuestion: () => Promise<void>;
   onCreateResponse: () => void;
   onSelectResponse: (id: string) => void;
+  onRenameResponse?: (id: string, label: string) => Promise<void> | void;
   onToggleStar: (id: string) => void;
   onToggleCheck: (id: string) => void;
   onSelectAllUnstarred: () => void;
@@ -31,6 +32,7 @@ export function QuestionPanel({
   onDeleteQuestion,
   onCreateResponse,
   onSelectResponse,
+  onRenameResponse,
   onToggleStar,
   onToggleCheck,
   onSelectAllUnstarred,
@@ -142,6 +144,7 @@ export function QuestionPanel({
             selectedResponseId={selectedResponse?.id ?? null}
             checkedResponseIds={checkedResponseIds}
             onSelectResponse={onSelectResponse}
+            onRenameResponse={onRenameResponse}
             onToggleStar={onToggleStar}
             onToggleCheck={onToggleCheck}
             onSelectAllUnstarred={onSelectAllUnstarred}
@@ -155,7 +158,9 @@ export function QuestionPanel({
             <div className="flex h-full flex-col rounded-2xl border border-zinc-800/90 bg-zinc-900/40 p-4 sm:p-5">
               <div className="mb-4 flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-zinc-100">Response Playback</h3>
+                  <h3 className="text-sm font-semibold text-zinc-100">
+                    {selectedResponse.label || 'Response Playback'}
+                  </h3>
                   <p className="text-xs text-zinc-400">
                     Recorded {formatDate(selectedResponse.createdAt)} •{' '}
                     {formatDuration(selectedResponse.durationMs)}

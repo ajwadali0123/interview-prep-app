@@ -32,6 +32,7 @@ export function App() {
     renameQuestion,
     removeQuestion,
     addResponse,
+    renameResponse,
     toggleStar,
     removeResponses,
   } = useInterviewLibrary(activeQuestionId);
@@ -66,6 +67,7 @@ export function App() {
     } else if (recordMode === 'response' && activeQuestion) {
       const created = await addResponse({
         questionId: activeQuestion.id,
+        label: payload.label,
         hasVideo: payload.hasVideo,
         mediaBlob: payload.blob,
         mimeType: payload.mimeType,
@@ -122,6 +124,7 @@ export function App() {
             onDeleteQuestion={handleDeleteQuestion}
             onCreateResponse={() => setRecordMode('response')}
             onSelectResponse={setSelectedResponseId}
+            onRenameResponse={(id, label) => renameResponse(id, label)}
             onToggleStar={(id) => void toggleStar(id)}
             onToggleCheck={toggleResponseChecked}
             onSelectAllUnstarred={() => selectAllUnstarred(responses)}

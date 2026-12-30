@@ -23,6 +23,7 @@ function createMockElectronFS(): ElectronFSBridge {
         .filter((r) => media.has(r.fileName))
         .map((r) => ({ ...r, bytes: media.get(r.fileName)! })),
     })),
+    loadDefaultLibrary: vi.fn(),
     saveLibraryIndex: vi.fn(async (_dir, next) => {
       index = next;
     }),

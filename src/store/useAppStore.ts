@@ -9,6 +9,8 @@ interface AppState {
   noiseSuppressionEnabled: boolean;
   storageDirectoryPath: string | null;
   webDirectoryHandle: FileSystemDirectoryHandle | null;
+  defaultRecordingsSeeded: boolean;
+  seededDefaultIds: string[];
 
   // Navigation & active selection
   activeQuestionId: string | null;
@@ -23,6 +25,8 @@ interface AppState {
   setNoiseSuppressionEnabled: (enabled: boolean) => void;
   setStorageDirectoryPath: (path: string | null) => void;
   setWebDirectoryHandle: (handle: FileSystemDirectoryHandle | null) => void;
+  setDefaultRecordingsSeeded: (seeded: boolean) => void;
+  addSeededDefaultIds: (ids: string[]) => void;
   setActiveQuestionId: (id: string | null) => void;
   setSelectedResponseId: (id: string | null) => void;
   setSettingsOpen: (open: boolean) => void;
@@ -41,6 +45,8 @@ export const useAppStore = create<AppState>()(
       noiseSuppressionEnabled: false,
       storageDirectoryPath: null,
       webDirectoryHandle: null,
+      defaultRecordingsSeeded: false,
+      seededDefaultIds: [],
       activeQuestionId: null,
       selectedResponseId: null,
       checkedResponseIds: [],
@@ -51,6 +57,11 @@ export const useAppStore = create<AppState>()(
       setNoiseSuppressionEnabled: (noiseSuppressionEnabled) => set({ noiseSuppressionEnabled }),
       setStorageDirectoryPath: (storageDirectoryPath) => set({ storageDirectoryPath }),
       setWebDirectoryHandle: (webDirectoryHandle) => set({ webDirectoryHandle }),
+      setDefaultRecordingsSeeded: (defaultRecordingsSeeded) => set({ defaultRecordingsSeeded }),
+      addSeededDefaultIds: (ids) =>
+        set((state) => ({
+          seededDefaultIds: Array.from(new Set([...state.seededDefaultIds, ...ids])),
+        })),
       setActiveQuestionId: (activeQuestionId) =>
         set({
           activeQuestionId,
@@ -83,6 +94,8 @@ export const useAppStore = create<AppState>()(
         videoInputId: state.videoInputId,
         noiseSuppressionEnabled: state.noiseSuppressionEnabled,
         storageDirectoryPath: state.storageDirectoryPath,
+        defaultRecordingsSeeded: state.defaultRecordingsSeeded,
+        seededDefaultIds: state.seededDefaultIds,
         activeQuestionId: state.activeQuestionId,
       }),
     },

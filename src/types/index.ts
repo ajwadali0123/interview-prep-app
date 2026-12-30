@@ -13,6 +13,7 @@ export interface Question {
 export interface InterviewResponse {
   id: string;
   questionId: string;
+  label?: string;
   hasVideo: boolean;
   mediaBlob: Blob;
   mimeType: string;

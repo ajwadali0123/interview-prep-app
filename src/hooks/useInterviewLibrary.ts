@@ -8,6 +8,7 @@ import {
   deleteResponses,
   toggleResponseStar,
   updateQuestionTitle,
+  updateResponseLabel,
 } from '../db/database';
 import {
   createDirectoryQuestion,
@@ -16,9 +17,11 @@ import {
   deleteDirectoryResponses,
   loadDirectoryLibrary,
   renameDirectoryQuestion,
+  renameDirectoryResponse,
   toggleDirectoryResponseStar,
   type DirectoryTarget,
 } from '../lib/directoryStorage';
+import { seedNewDefaultRecordingsToDb } from '../lib/defaultRecordings';
 import { useAppStore } from '../store/useAppStore';
 import type { InterviewResponse, Question } from '../types';
 import type { LibraryIndex } from '../types/electron';
@@ -26,6 +29,9 @@ import type { LibraryIndex } from '../types/electron';
 export function useInterviewLibrary(activeQuestionId: string | null) {
   const storageDirectoryPath = useAppStore((s) => s.storageDirectoryPath);
   const webDirectoryHandle = useAppStore((s) => s.webDirectoryHandle);
+  const seededDefaultIds = useAppStore((s) => s.seededDefaultIds);
+  const addSeededDefaultIds = useAppStore((s) => s.addSeededDefaultIds);
+  const setDefaultRecordingsSeeded = useAppStore((s) => s.setDefaultRecordingsSeeded);
 
   const directoryTarget: DirectoryTarget | null = useMemo(() => {
     if (typeof window !== 'undefined' && window.electronFS && storageDirectoryPath) {
@@ -67,6 +73,22 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
       setLibraryError(null);
     }
   }, [directoryTarget, reloadDirectory]);
+
+  useEffect(() => {
+    if (directoryTarget) return;
+    let cancelled = false;
+    void seedNewDefaultRecordingsToDb(db, seededDefaultIds)
+      .then((newlyAddedIds) => {
+        if (!cancelled && newlyAddedIds.length > 0) {
+          addSeededDefaultIds(newlyAddedIds);
+          setDefaultRecordingsSeeded(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [directoryTarget, seededDefaultIds, addSeededDefaultIds, setDefaultRecordingsSeeded]);
 
   const idbQuestions =
     useLiveQuery(
@@ -166,6 +188,20 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
     [directoryTarget, dirIndex],
   );
 
+  const renameResponse = useCallback(
+    async (id: string, label: string): Promise<void> => {
+      if (!directoryTarget) {
+        await updateResponseLabel(id, label);
+        return;
+      }
+      const nextIndex = await renameDirectoryResponse(directoryTarget, dirIndex, id, label);
+      setDirIndex(nextIndex);
+      const trimmed = label.trim() || undefined;
+      setDirResponses((prev) => prev.map((r) => (r.id === id ? { ...r, label: trimmed } : r)));
+    },
+    [directoryTarget, dirIndex],
+  );
+
   const removeResponses = useCallback(
     async (ids: string[]): Promise<void> => {
       if (!directoryTarget) {
@@ -189,6 +225,7 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
     renameQuestion,
     removeQuestion,
     addResponse,
+    renameResponse,
     toggleStar,
     removeResponses,
   };

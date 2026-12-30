@@ -85,7 +85,7 @@ app.whenReady().then(() => {
     return result.filePaths[0];
   });
 
-  ipcMain.handle('fs:loadLibrary', async (_event, dirPath) => {
+  const readLibraryFromDir = async (dirPath) => {
     const indexPath = path.join(dirPath, 'library.json');
     let index = { questions: [], responses: [] };
     try {
@@ -129,6 +129,21 @@ app.whenReady().then(() => {
     }
 
     return { questions, responses };
+  };
+
+  ipcMain.handle('fs:loadLibrary', async (_event, dirPath) => {
+    return readLibraryFromDir(dirPath);
+  });
+
+  ipcMain.handle('fs:loadDefaultLibrary', async () => {
+    const distDir = path.join(__dirname, '..', 'dist', 'default-recordings');
+    const publicDir = path.join(__dirname, '..', 'public', 'default-recordings');
+    try {
+      await fs.access(path.join(distDir, 'library.json'));
+      return readLibraryFromDir(distDir);
+    } catch {
+      return readLibraryFromDir(publicDir);
+    }
   });
 
   ipcMain.handle('fs:saveLibraryIndex', async (_event, dirPath, indexData) => {
