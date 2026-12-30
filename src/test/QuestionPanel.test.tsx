@@ -128,5 +128,11 @@ describe('QuestionPanel', () => {
       expect(onSaveTranscript).toHaveBeenCalledWith('r-1', 'Transcribed offline via Whisper.');
     });
     spy.mockRestore();
+
+    // Full screen playback toggle
+    fireEvent.click(screen.getByRole('button', { name: 'Full screen playback' }));
+    expect(screen.getByRole('dialog', { name: 'Response Playback' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }));
+    expect(screen.queryByRole('dialog', { name: 'Response Playback' })).not.toBeInTheDocument();
   });
 });

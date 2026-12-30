@@ -12,16 +12,28 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { cn, formatDate, formatDuration } from '../lib/utils';
-import type { InterviewResponse } from '../types';
 import { Button } from './ui/Button';
 import { Checkbox } from './ui/Checkbox';
 
 export type ResponseSortMode = 'date' | 'alphabet' | 'star';
 
+export interface ResponseListItem {
+  id: string;
+  label?: string;
+  hasVideo: boolean;
+  durationMs: number;
+  starred: boolean;
+  createdAt: number;
+}
+
 interface ResponseListProps {
-  responses: InterviewResponse[];
+  responses: ResponseListItem[];
   selectedResponseId: string | null;
   checkedResponseIds: string[];
+  heading?: string;
+  untitledLabel?: string;
+  emptyTitle?: string;
+  emptySubtitle?: string;
   onSelectResponse: (id: string) => void;
   onRenameResponse?: (id: string, label: string) => Promise<void> | void;
   onToggleStar: (id: string) => void;
@@ -35,6 +47,10 @@ export function ResponseList({
   responses,
   selectedResponseId,
   checkedResponseIds,
+  heading = 'Responses',
+  untitledLabel = 'Untitled Response',
+  emptyTitle = 'No responses recorded yet',
+  emptySubtitle = 'Click "Create Response" above to record your first take.',
   onSelectResponse,
   onRenameResponse,
   onToggleStar,
@@ -55,8 +71,8 @@ export function ResponseList({
     const filtered = starredOnly ? responses.filter((r) => r.starred) : responses;
     return [...filtered].sort((a, b) => {
       if (sortBy === 'alphabet') {
-        const labelA = (a.label || 'Untitled Response').toLowerCase();
-        const labelB = (b.label || 'Untitled Response').toLowerCase();
+        const labelA = (a.label || untitledLabel).toLowerCase();
+        const labelB = (b.label || untitledLabel).toLowerCase();
         const cmp = labelA.localeCompare(labelB);
         return cmp !== 0 ? cmp : b.createdAt - a.createdAt;
       }
@@ -66,9 +82,9 @@ export function ResponseList({
       }
       return b.createdAt - a.createdAt;
     });
-  }, [responses, sortBy, starredOnly]);
+  }, [responses, sortBy, starredOnly, untitledLabel]);
 
-  const startEditing = (resp: InterviewResponse) => {
+  const startEditing = (resp: ResponseListItem) => {
     setEditingId(resp.id);
     setDraftLabel(resp.label ?? '');
   };
@@ -87,7 +103,7 @@ export function ResponseList({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-zinc-100">
-              Responses ({visibleResponses.length}
+              {heading} ({visibleResponses.length}
               {starredOnly ? ` of ${responses.length}` : ''})
             </h3>
           </div>
@@ -191,12 +207,12 @@ export function ResponseList({
       {visibleResponses.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
           <p className="text-sm font-medium text-zinc-300">
-            {responses.length === 0 ? 'No responses recorded yet' : 'No starred responses'}
+            {responses.length === 0 ? emptyTitle : 'No starred items'}
           </p>
           <p className="mt-1 text-xs text-zinc-500">
             {responses.length === 0
-              ? 'Click "Create Response" above to record your first take.'
-              : 'Star a response or disable the Starred Only filter.'}
+              ? emptySubtitle
+              : 'Star an item or disable the Starred Only filter.'}
           </p>
         </div>
       ) : (
@@ -207,7 +223,7 @@ export function ResponseList({
                 const isSelected = resp.id === selectedResponseId;
                 const isChecked = checkedResponseIds.includes(resp.id);
                 const isEditing = editingId === resp.id;
-                const displayTitle = resp.label || 'Untitled Response';
+                const displayTitle = resp.label || untitledLabel;
 
                 return (
                   <div

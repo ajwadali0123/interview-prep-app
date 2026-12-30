@@ -1,15 +1,21 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { InterviewResponse, Question } from '../types';
+import type { InterviewResponse, MockInterview, Question } from '../types';
 
 export class InterviewPrepDatabase extends Dexie {
   questions!: EntityTable<Question, 'id'>;
   responses!: EntityTable<InterviewResponse, 'id'>;
+  mockInterviews!: EntityTable<MockInterview, 'id'>;
 
   constructor(name = 'InterviewPrepStudioDB') {
     super(name);
     this.version(1).stores({
       questions: 'id, createdAt',
       responses: 'id, questionId, createdAt, starred',
+    });
+    this.version(2).stores({
+      questions: 'id, createdAt',
+      responses: 'id, questionId, createdAt, starred',
+      mockInterviews: 'id, createdAt, starred',
     });
   }
 }
@@ -137,4 +143,64 @@ export async function getResponsesSortedByDate(
 ): Promise<InterviewResponse[]> {
   const items = await database.responses.where('questionId').equals(questionId).toArray();
   return items.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function createMockInterview(
+  input: Omit<MockInterview, 'id' | 'createdAt' | 'starred'>,
+  database: InterviewPrepDatabase = db,
+): Promise<MockInterview> {
+  const interview: MockInterview = {
+    ...input,
+    id: crypto.randomUUID(),
+    label: input.label?.trim() || undefined,
+    notes: input.notes?.trim() || undefined,
+    transcript: input.transcript?.trim() || undefined,
+    starred: false,
+    createdAt: Date.now(),
+  };
+  await database.mockInterviews.add(interview);
+  return interview;
+}
+
+export async function updateMockInterviewLabel(
+  id: string,
+  label: string,
+  database: InterviewPrepDatabase = db,
+): Promise<void> {
+  await database.mockInterviews.update(id, { label: label.trim() || undefined });
+}
+
+export async function updateMockInterviewNotes(
+  id: string,
+  notes: string,
+  database: InterviewPrepDatabase = db,
+): Promise<void> {
+  await database.mockInterviews.update(id, { notes: notes.trim() || undefined });
+}
+
+export async function updateMockInterviewTranscript(
+  id: string,
+  transcript: string,
+  database: InterviewPrepDatabase = db,
+): Promise<void> {
+  await database.mockInterviews.update(id, { transcript: transcript.trim() || undefined });
+}
+
+export async function toggleMockInterviewStar(
+  id: string,
+  database: InterviewPrepDatabase = db,
+): Promise<boolean> {
+  const existing = await database.mockInterviews.get(id);
+  if (!existing) return false;
+  const next = !existing.starred;
+  await database.mockInterviews.update(id, { starred: next });
+  return next;
+}
+
+export async function deleteMockInterviews(
+  ids: string[],
+  database: InterviewPrepDatabase = db,
+): Promise<void> {
+  if (ids.length === 0) return;
+  await database.mockInterviews.bulkDelete(ids);
 }

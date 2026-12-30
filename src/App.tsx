@@ -1,6 +1,8 @@
 import { Mic, Plus, Settings, Upload } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Header } from './components/Header';
+import { MockInterviewModal, type MockInterviewSavePayload } from './components/MockInterviewModal';
+import { MockInterviewPanel } from './components/MockInterviewPanel';
 import { QuestionPanel } from './components/QuestionPanel';
 import { QuestionTabs } from './components/QuestionTabs';
 import { RecordModal, type RecordSavePayload } from './components/RecordModal';
@@ -12,10 +14,15 @@ import { serializeQuestionBundle, triggerBundleDownload } from './lib/questionAr
 import { useAppStore } from './store/useAppStore';
 
 export function App() {
+  const activeView = useAppStore((s) => s.activeView);
   const activeQuestionId = useAppStore((s) => s.activeQuestionId);
   const selectedResponseId = useAppStore((s) => s.selectedResponseId);
   const checkedResponseIds = useAppStore((s) => s.checkedResponseIds);
+  const mockInterviewOrderIds = useAppStore((s) => s.mockInterviewOrderIds);
+  const selectedMockInterviewId = useAppStore((s) => s.selectedMockInterviewId);
+  const checkedMockInterviewIds = useAppStore((s) => s.checkedMockInterviewIds);
 
+  const setActiveView = useAppStore((s) => s.setActiveView);
   const setActiveQuestionId = useAppStore((s) => s.setActiveQuestionId);
   const setSelectedResponseId = useAppStore((s) => s.setSelectedResponseId);
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
@@ -24,15 +31,24 @@ export function App() {
   const clearCheckedResponses = useAppStore((s) => s.clearCheckedResponses);
   const setCheckedResponseIds = useAppStore((s) => s.setCheckedResponseIds);
 
+  const setMockInterviewOrderIds = useAppStore((s) => s.setMockInterviewOrderIds);
+  const setSelectedMockInterviewId = useAppStore((s) => s.setSelectedMockInterviewId);
+  const toggleMockInterviewChecked = useAppStore((s) => s.toggleMockInterviewChecked);
+  const selectAllUnstarredMockInterviews = useAppStore((s) => s.selectAllUnstarredMockInterviews);
+  const clearCheckedMockInterviews = useAppStore((s) => s.clearCheckedMockInterviews);
+  const setCheckedMockInterviewIds = useAppStore((s) => s.setCheckedMockInterviewIds);
+
   const [recordMode, setRecordMode] = useState<'question' | 'edit-question' | 'response' | null>(
     null,
   );
+  const [isMockModalOpen, setIsMockModalOpen] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const {
     questions,
     responses,
+    mockInterviews,
     libraryError,
     addQuestion,
     renameQuestion,
@@ -45,10 +61,22 @@ export function App() {
     importQuestionBundle,
     toggleStar,
     removeResponses,
+    addMockInterview,
+    renameMockInterview,
+    saveMockInterviewNotes,
+    saveMockInterviewTranscript,
+    toggleMockStar,
+    removeMockInterviews,
   } = useInterviewLibrary(activeQuestionId);
 
   const activeQuestion =
     questions.find((q) => q.id === activeQuestionId) ?? questions[0] ?? null;
+
+  const orderedMockQuestions = useMemo(() => {
+    if (mockInterviewOrderIds.length === 0) return questions;
+    const map = new Map(questions.map((q) => [q.id, q]));
+    return mockInterviewOrderIds.map((id) => map.get(id)!).filter(Boolean);
+  }, [questions, mockInterviewOrderIds]);
 
   useEffect(() => {
     if (!activeQuestionId && questions.length > 0) {
@@ -101,11 +129,53 @@ export function App() {
               return saveResponseTranscript(created.id, text);
             }
           })
-          .catch(() => {
-            // Best-effort background transcription; user can retry via Transcribe button
-          });
+          .catch(() => {});
       }
     }
+  };
+
+  const handleSaveMockInterview = async (payload: MockInterviewSavePayload) => {
+    const created = await addMockInterview({
+      label: payload.label,
+      questionIds: payload.questionIds,
+      questionTitles: payload.questionTitles,
+      hasVideo: payload.hasVideo,
+      mediaBlob: payload.blob,
+      mimeType: payload.mimeType,
+      durationMs: payload.durationMs,
+    });
+    setSelectedMockInterviewId(created.id);
+
+    void transcribeBlobOffline(payload.blob)
+      .then((text) => {
+        if (text.trim()) {
+          return saveMockInterviewTranscript(created.id, text);
+        }
+      })
+      .catch(() => {});
+  };
+
+  const handleDeleteQuestion = async () => {
+    if (!activeQuestion) return;
+    await removeQuestion(activeQuestion.id);
+  };
+
+  const handleDeleteSelectedResponses = async () => {
+    if (checkedResponseIds.length === 0) return;
+    await removeResponses(checkedResponseIds);
+    if (selectedResponseId && checkedResponseIds.includes(selectedResponseId)) {
+      setSelectedResponseId(null);
+    }
+    setCheckedResponseIds([]);
+  };
+
+  const handleDeleteSelectedMockInterviews = async () => {
+    if (checkedMockInterviewIds.length === 0) return;
+    await removeMockInterviews(checkedMockInterviewIds);
+    if (selectedMockInterviewId && checkedMockInterviewIds.includes(selectedMockInterviewId)) {
+      setSelectedMockInterviewId(null);
+    }
+    setCheckedMockInterviewIds([]);
   };
 
   const handleExportQuestion = async () => {
@@ -129,24 +199,8 @@ export function App() {
       const imported = await importQuestionBundle(text);
       setActiveQuestionId(imported.id);
     } catch (err) {
-      setImportError(
-        err instanceof Error ? err.message : 'Failed to import question file.',
-      );
+      setImportError(err instanceof Error ? err.message : 'Failed to import question file.');
     }
-  };
-
-  const handleDeleteQuestion = async () => {
-    if (!activeQuestion) return;
-    await removeQuestion(activeQuestion.id);
-  };
-
-  const handleDeleteSelectedResponses = async () => {
-    if (checkedResponseIds.length === 0) return;
-    await removeResponses(checkedResponseIds);
-    if (selectedResponseId && checkedResponseIds.includes(selectedResponseId)) {
-      setSelectedResponseId(null);
-    }
-    setCheckedResponseIds([]);
   };
 
   return (
@@ -176,34 +230,17 @@ export function App() {
         <QuestionTabs
           questions={questions}
           activeQuestionId={activeQuestion?.id ?? null}
+          activeView={activeView}
           onSelectQuestion={setActiveQuestionId}
           onNewQuestion={() => setRecordMode('question')}
+          onOpenMockInterview={() =>
+            setActiveView(activeView === 'mock-interview' ? 'questions' : 'mock-interview')
+          }
         />
       )}
 
       <main className="flex flex-1 flex-col">
-        {activeQuestion ? (
-          <QuestionPanel
-            question={activeQuestion}
-            responses={responses}
-            selectedResponseId={selectedResponseId}
-            checkedResponseIds={checkedResponseIds}
-            onRenameQuestion={(title) => renameQuestion(activeQuestion.id, title)}
-            onRerecordQuestion={() => setRecordMode('edit-question')}
-            onExportQuestion={handleExportQuestion}
-            onDeleteQuestion={handleDeleteQuestion}
-            onCreateResponse={() => setRecordMode('response')}
-            onSelectResponse={setSelectedResponseId}
-            onRenameResponse={(id, label) => renameResponse(id, label)}
-            onSaveNotes={(id, text) => saveResponseNotes(id, text)}
-            onSaveTranscript={(id, text) => saveResponseTranscript(id, text)}
-            onToggleStar={(id) => void toggleStar(id)}
-            onToggleCheck={toggleResponseChecked}
-            onSelectAllUnstarred={() => selectAllUnstarred(responses)}
-            onClearSelection={clearCheckedResponses}
-            onDeleteSelected={() => void handleDeleteSelectedResponses()}
-          />
-        ) : (
+        {questions.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
               <Mic className="h-8 w-8" />
@@ -230,6 +267,48 @@ export function App() {
               </Button>
             </div>
           </div>
+        ) : activeView === 'mock-interview' ? (
+          <MockInterviewPanel
+            questions={questions}
+            orderedQuestionIds={mockInterviewOrderIds}
+            onChangeQuestionOrder={setMockInterviewOrderIds}
+            mockInterviews={mockInterviews}
+            selectedMockInterviewId={selectedMockInterviewId}
+            checkedMockInterviewIds={checkedMockInterviewIds}
+            onStartMockInterview={() => setIsMockModalOpen(true)}
+            onSelectMockInterview={setSelectedMockInterviewId}
+            onRenameMockInterview={renameMockInterview}
+            onSaveMockInterviewNotes={saveMockInterviewNotes}
+            onSaveMockInterviewTranscript={saveMockInterviewTranscript}
+            onToggleStar={(id) => void toggleMockStar(id)}
+            onToggleCheck={toggleMockInterviewChecked}
+            onSelectAllUnstarred={() => selectAllUnstarredMockInterviews(mockInterviews)}
+            onClearSelection={clearCheckedMockInterviews}
+            onDeleteSelected={() => void handleDeleteSelectedMockInterviews()}
+          />
+        ) : (
+          activeQuestion && (
+            <QuestionPanel
+              question={activeQuestion}
+              responses={responses}
+              selectedResponseId={selectedResponseId}
+              checkedResponseIds={checkedResponseIds}
+              onRenameQuestion={(title) => renameQuestion(activeQuestion.id, title)}
+              onRerecordQuestion={() => setRecordMode('edit-question')}
+              onExportQuestion={handleExportQuestion}
+              onDeleteQuestion={handleDeleteQuestion}
+              onCreateResponse={() => setRecordMode('response')}
+              onSelectResponse={setSelectedResponseId}
+              onRenameResponse={(id, label) => renameResponse(id, label)}
+              onSaveNotes={(id, text) => saveResponseNotes(id, text)}
+              onSaveTranscript={(id, text) => saveResponseTranscript(id, text)}
+              onToggleStar={(id) => void toggleStar(id)}
+              onToggleCheck={toggleResponseChecked}
+              onSelectAllUnstarred={() => selectAllUnstarred(responses)}
+              onClearSelection={clearCheckedResponses}
+              onDeleteSelected={() => void handleDeleteSelectedResponses()}
+            />
+          )
         )}
       </main>
 
@@ -244,6 +323,13 @@ export function App() {
           recordMode === 'response' || recordMode === 'edit-question' ? activeQuestion : null
         }
         onSave={handleSaveRecording}
+      />
+
+      <MockInterviewModal
+        open={isMockModalOpen}
+        onOpenChange={setIsMockModalOpen}
+        orderedQuestions={orderedMockQuestions}
+        onSave={handleSaveMockInterview}
       />
 
       <SettingsModal />

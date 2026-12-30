@@ -224,6 +224,7 @@ app.whenReady().then(async () => {
       index = {
         questions: Array.isArray(parsed.questions) ? parsed.questions : [],
         responses: Array.isArray(parsed.responses) ? parsed.responses : [],
+        mockInterviews: Array.isArray(parsed.mockInterviews) ? parsed.mockInterviews : [],
       };
     } catch (err) {
       if (err && err.code !== 'ENOENT') {
@@ -258,7 +259,17 @@ app.whenReady().then(async () => {
       }
     }
 
-    return { questions, responses };
+    const mockInterviews = [];
+    for (const m of index.mockInterviews || []) {
+      try {
+        const bytes = await readMedia(m.fileName);
+        mockInterviews.push({ ...m, bytes });
+      } catch {
+        // Skip entries whose media file was manually removed
+      }
+    }
+
+    return { questions, responses, mockInterviews };
   };
 
   ipcMain.handle('fs:loadLibrary', async (_event, dirPath) => {

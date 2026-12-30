@@ -9,6 +9,7 @@ interface MediaPlayerProps {
   durationMs?: number;
   title?: string;
   compact?: boolean;
+  expanded?: boolean;
   className?: string;
 }
 
@@ -37,6 +38,7 @@ export function MediaPlayer({
   durationMs,
   title,
   compact = false,
+  expanded = false,
   className,
 }: MediaPlayerProps) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
@@ -72,7 +74,7 @@ export function MediaPlayer({
             onLoadedMetadata={handleLoadedMetadata}
             className={cn(
               'w-full bg-black object-contain',
-              compact ? 'max-h-56' : 'max-h-[420px] aspect-video',
+              compact ? 'max-h-56' : expanded ? 'max-h-[60vh] aspect-video' : 'max-h-[420px] aspect-video',
             )}
           />
           <media-control-bar className="w-full px-2 py-1">

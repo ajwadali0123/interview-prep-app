@@ -22,14 +22,31 @@ export interface StoredResponseMeta {
   fileName: string;
 }
 
+export interface StoredMockInterviewMeta {
+  id: string;
+  label?: string;
+  questionIds: string[];
+  questionTitles: string[];
+  notes?: string;
+  transcript?: string;
+  hasVideo: boolean;
+  mimeType: string;
+  durationMs: number;
+  starred: boolean;
+  createdAt: number;
+  fileName: string;
+}
+
 export interface LibraryIndex {
   questions: StoredQuestionMeta[];
   responses: StoredResponseMeta[];
+  mockInterviews?: StoredMockInterviewMeta[];
 }
 
 export interface LoadedLibraryPayload {
   questions: Array<StoredQuestionMeta & { bytes: Uint8Array }>;
   responses: Array<StoredResponseMeta & { bytes: Uint8Array }>;
+  mockInterviews?: Array<StoredMockInterviewMeta & { bytes: Uint8Array }>;
 }
 
 export interface ElectronFSBridge {

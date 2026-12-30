@@ -13,9 +13,13 @@ interface AppState {
   seededDefaultIds: string[];
 
   // Navigation & active selection
+  activeView: 'questions' | 'mock-interview';
   activeQuestionId: string | null;
   selectedResponseId: string | null;
   checkedResponseIds: string[];
+  mockInterviewOrderIds: string[];
+  selectedMockInterviewId: string | null;
+  checkedMockInterviewIds: string[];
 
   // Modal states
   isSettingsOpen: boolean;
@@ -27,14 +31,22 @@ interface AppState {
   setWebDirectoryHandle: (handle: FileSystemDirectoryHandle | null) => void;
   setDefaultRecordingsSeeded: (seeded: boolean) => void;
   addSeededDefaultIds: (ids: string[]) => void;
+  setActiveView: (view: 'questions' | 'mock-interview') => void;
   setActiveQuestionId: (id: string | null) => void;
   setSelectedResponseId: (id: string | null) => void;
+  setMockInterviewOrderIds: (ids: string[]) => void;
+  setSelectedMockInterviewId: (id: string | null) => void;
   setSettingsOpen: (open: boolean) => void;
 
   toggleResponseChecked: (id: string) => void;
   setCheckedResponseIds: (ids: string[]) => void;
-  selectAllUnstarred: (responses: InterviewResponse[]) => void;
+  selectAllUnstarred: (responses: Pick<InterviewResponse, 'id' | 'starred'>[]) => void;
   clearCheckedResponses: () => void;
+
+  toggleMockInterviewChecked: (id: string) => void;
+  setCheckedMockInterviewIds: (ids: string[]) => void;
+  selectAllUnstarredMockInterviews: (items: Pick<InterviewResponse, 'id' | 'starred'>[]) => void;
+  clearCheckedMockInterviews: () => void;
 }
 
 export const useAppStore = create<AppState>()(
@@ -47,9 +59,13 @@ export const useAppStore = create<AppState>()(
       webDirectoryHandle: null,
       defaultRecordingsSeeded: false,
       seededDefaultIds: [],
+      activeView: 'questions',
       activeQuestionId: null,
       selectedResponseId: null,
       checkedResponseIds: [],
+      mockInterviewOrderIds: [],
+      selectedMockInterviewId: null,
+      checkedMockInterviewIds: [],
       isSettingsOpen: false,
 
       setAudioInputId: (audioInputId) => set({ audioInputId }),
@@ -62,13 +78,17 @@ export const useAppStore = create<AppState>()(
         set((state) => ({
           seededDefaultIds: Array.from(new Set([...state.seededDefaultIds, ...ids])),
         })),
+      setActiveView: (activeView) => set({ activeView }),
       setActiveQuestionId: (activeQuestionId) =>
         set({
+          activeView: 'questions',
           activeQuestionId,
           selectedResponseId: null,
           checkedResponseIds: [],
         }),
       setSelectedResponseId: (selectedResponseId) => set({ selectedResponseId }),
+      setMockInterviewOrderIds: (mockInterviewOrderIds) => set({ mockInterviewOrderIds }),
+      setSelectedMockInterviewId: (selectedMockInterviewId) => set({ selectedMockInterviewId }),
       setSettingsOpen: (isSettingsOpen) => set({ isSettingsOpen }),
 
       toggleResponseChecked: (id) =>
@@ -86,6 +106,22 @@ export const useAppStore = create<AppState>()(
         }),
 
       clearCheckedResponses: () => set({ checkedResponseIds: [] }),
+
+      toggleMockInterviewChecked: (id) =>
+        set((state) => ({
+          checkedMockInterviewIds: state.checkedMockInterviewIds.includes(id)
+            ? state.checkedMockInterviewIds.filter((item) => item !== id)
+            : [...state.checkedMockInterviewIds, id],
+        })),
+
+      setCheckedMockInterviewIds: (checkedMockInterviewIds) => set({ checkedMockInterviewIds }),
+
+      selectAllUnstarredMockInterviews: (items) =>
+        set({
+          checkedMockInterviewIds: items.filter((r) => !r.starred).map((r) => r.id),
+        }),
+
+      clearCheckedMockInterviews: () => set({ checkedMockInterviewIds: [] }),
     }),
     {
       name: 'interview-prep-settings',
@@ -96,6 +132,7 @@ export const useAppStore = create<AppState>()(
         storageDirectoryPath: state.storageDirectoryPath,
         defaultRecordingsSeeded: state.defaultRecordingsSeeded,
         seededDefaultIds: state.seededDefaultIds,
+        mockInterviewOrderIds: state.mockInterviewOrderIds,
         activeQuestionId: state.activeQuestionId,
       }),
     },

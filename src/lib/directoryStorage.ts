@@ -1,5 +1,10 @@
-import type { InterviewResponse, Question } from '../types';
-import type { LibraryIndex, StoredQuestionMeta, StoredResponseMeta } from '../types/electron';
+import type { InterviewResponse, MockInterview, Question } from '../types';
+import type {
+  LibraryIndex,
+  StoredMockInterviewMeta,
+  StoredQuestionMeta,
+  StoredResponseMeta,
+} from '../types/electron';
 
 export type DirectoryTarget =
   | { kind: 'electron'; path: string }
@@ -106,6 +111,7 @@ async function deleteMedia(target: DirectoryTarget, fileNames: string[]): Promis
 export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
   questions: Question[];
   responses: InterviewResponse[];
+  mockInterviews: MockInterview[];
   index: LibraryIndex;
 }> {
   if (target.kind === 'electron') {
@@ -120,18 +126,26 @@ export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
         mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: meta.mimeType }),
       }),
     );
+    const mockInterviews: MockInterview[] = (loaded.mockInterviews ?? []).map(
+      ({ bytes, fileName: _f, ...meta }) => ({
+        ...meta,
+        mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: meta.mimeType }),
+      }),
+    );
     const index: LibraryIndex = {
       questions: loaded.questions.map(({ bytes: _b, ...meta }) => meta),
       responses: loaded.responses.map(({ bytes: _b, ...meta }) => meta),
+      mockInterviews: (loaded.mockInterviews ?? []).map(({ bytes: _b, ...meta }) => meta),
     };
     return {
       questions: questions.sort((a, b) => a.createdAt - b.createdAt),
       responses: responses.sort((a, b) => b.createdAt - a.createdAt),
+      mockInterviews: mockInterviews.sort((a, b) => b.createdAt - a.createdAt),
       index,
     };
   }
 
-  let index: LibraryIndex = { questions: [], responses: [] };
+  let index: LibraryIndex = { questions: [], responses: [], mockInterviews: [] };
   try {
     const indexFileHandle = await target.handle.getFileHandle('library.json');
     const file = await indexFileHandle.getFile();
@@ -139,6 +153,7 @@ export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
     index = {
       questions: Array.isArray(parsed.questions) ? parsed.questions : [],
       responses: Array.isArray(parsed.responses) ? parsed.responses : [],
+      mockInterviews: Array.isArray(parsed.mockInterviews) ? parsed.mockInterviews : [],
     };
   } catch {
     // Fresh directory with no library.json yet
@@ -188,10 +203,40 @@ export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
     }
   }
 
+  const mockInterviews: MockInterview[] = [];
+  const validMockMeta: StoredMockInterviewMeta[] = [];
+  for (const m of index.mockInterviews ?? []) {
+    try {
+      const bytes = await readWebMediaFile(target.handle, m.fileName);
+      validMockMeta.push(m);
+      mockInterviews.push({
+        id: m.id,
+        label: m.label,
+        questionIds: m.questionIds,
+        questionTitles: m.questionTitles,
+        notes: m.notes,
+        transcript: m.transcript,
+        hasVideo: m.hasVideo,
+        mimeType: m.mimeType,
+        durationMs: m.durationMs,
+        starred: m.starred,
+        createdAt: m.createdAt,
+        mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: m.mimeType }),
+      });
+    } catch {
+      // Skip missing file
+    }
+  }
+
   return {
     questions: questions.sort((a, b) => a.createdAt - b.createdAt),
     responses: responses.sort((a, b) => b.createdAt - a.createdAt),
-    index: { questions: validQuestionMeta, responses: validResponseMeta },
+    mockInterviews: mockInterviews.sort((a, b) => b.createdAt - a.createdAt),
+    index: {
+      questions: validQuestionMeta,
+      responses: validResponseMeta,
+      mockInterviews: validMockMeta,
+    },
   };
 }
 
@@ -457,7 +502,92 @@ export async function copyDefaultRecordingsToDirectory(
   const nextIndex: LibraryIndex = {
     questions: mergedQuestions,
     responses: mergedResponses,
+    mockInterviews: existing.index.mockInterviews ?? [],
   };
   await saveIndex(target, nextIndex);
+  return nextIndex;
+}
+
+export async function createDirectoryMockInterview(
+  target: DirectoryTarget,
+  index: LibraryIndex,
+  input: Omit<MockInterview, 'id' | 'createdAt' | 'starred'>,
+): Promise<{ interview: MockInterview; nextIndex: LibraryIndex }> {
+  const id = crypto.randomUUID();
+  const createdAt = Date.now();
+  const trimmedLabel = input.label?.trim() || undefined;
+  const trimmedNotes = input.notes?.trim() || undefined;
+  const trimmedTranscript = input.transcript?.trim() || undefined;
+  const fileName = `mi_${id}.${extensionFromMime(input.mimeType)}`;
+
+  await saveMedia(target, fileName, input.mediaBlob);
+
+  const meta: StoredMockInterviewMeta = {
+    id,
+    label: trimmedLabel,
+    questionIds: input.questionIds,
+    questionTitles: input.questionTitles,
+    notes: trimmedNotes,
+    transcript: trimmedTranscript,
+    hasVideo: input.hasVideo,
+    mimeType: input.mimeType,
+    durationMs: input.durationMs,
+    starred: false,
+    createdAt,
+    fileName,
+  };
+  const nextIndex: LibraryIndex = {
+    ...index,
+    mockInterviews: [...(index.mockInterviews ?? []), meta],
+  };
+  await saveIndex(target, nextIndex);
+
+  return {
+    interview: {
+      ...input,
+      id,
+      label: trimmedLabel,
+      notes: trimmedNotes,
+      transcript: trimmedTranscript,
+      starred: false,
+      createdAt,
+    },
+    nextIndex,
+  };
+}
+
+export async function updateDirectoryMockInterview(
+  target: DirectoryTarget,
+  index: LibraryIndex,
+  id: string,
+  patch: Partial<Pick<MockInterview, 'label' | 'notes' | 'transcript' | 'starred'>>,
+): Promise<LibraryIndex> {
+  const nextIndex: LibraryIndex = {
+    ...index,
+    mockInterviews: (index.mockInterviews ?? []).map((m) =>
+      m.id === id ? { ...m, ...patch } : m,
+    ),
+  };
+  await saveIndex(target, nextIndex);
+  return nextIndex;
+}
+
+export async function deleteDirectoryMockInterviews(
+  target: DirectoryTarget,
+  index: LibraryIndex,
+  ids: string[],
+): Promise<LibraryIndex> {
+  if (ids.length === 0) return index;
+  const idSet = new Set(ids);
+  const filesToDelete = (index.mockInterviews ?? [])
+    .filter((m) => idSet.has(m.id))
+    .map((m) => m.fileName);
+
+  const nextIndex: LibraryIndex = {
+    ...index,
+    mockInterviews: (index.mockInterviews ?? []).filter((m) => !idSet.has(m.id)),
+  };
+  await saveIndex(target, nextIndex);
+  await deleteMedia(target, filesToDelete);
   return nextIndex;
 }

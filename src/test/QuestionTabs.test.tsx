@@ -21,6 +21,7 @@ describe('QuestionTabs (dropdown selector)', () => {
     ];
     const onSelectQuestion = vi.fn();
     const onNewQuestion = vi.fn();
+    const onOpenMockInterview = vi.fn();
 
     render(
       <QuestionTabs
@@ -28,12 +29,16 @@ describe('QuestionTabs (dropdown selector)', () => {
         activeQuestionId="q1"
         onSelectQuestion={onSelectQuestion}
         onNewQuestion={onNewQuestion}
+        onOpenMockInterview={onOpenMockInterview}
       />,
     );
 
     expect(screen.getByText('Questions (2)')).toBeInTheDocument();
     const trigger = screen.getByRole('combobox', { name: 'Select Question' });
     expect(trigger).toHaveTextContent('Behavioral Intro');
+
+    fireEvent.click(screen.getByRole('button', { name: /Mock Interview/i }));
+    expect(onOpenMockInterview).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: /New Question/i }));
     expect(onNewQuestion).toHaveBeenCalledTimes(1);

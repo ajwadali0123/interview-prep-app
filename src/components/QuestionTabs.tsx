@@ -1,13 +1,15 @@
 import * as SelectPrimitive from '@radix-ui/react-select';
-import { Check, ChevronDown, Mic, Plus, Video } from 'lucide-react';
+import { Check, ChevronDown, Mic, PlaySquare, Plus, Video } from 'lucide-react';
 import { cn } from '../lib/utils';
 import type { Question } from '../types';
 
 interface QuestionTabsProps {
   questions: Question[];
   activeQuestionId: string | null;
+  activeView?: 'questions' | 'mock-interview';
   onSelectQuestion: (id: string) => void;
   onNewQuestion: () => void;
+  onOpenMockInterview?: () => void;
 }
 
 const NEW_QUESTION_VALUE = '__new_question__';
@@ -15,8 +17,10 @@ const NEW_QUESTION_VALUE = '__new_question__';
 export function QuestionTabs({
   questions,
   activeQuestionId,
+  activeView = 'questions',
   onSelectQuestion,
   onNewQuestion,
+  onOpenMockInterview,
 }: QuestionTabsProps) {
   const activeQuestion =
     questions.find((q) => q.id === activeQuestionId) ?? questions[0] ?? null;
@@ -104,14 +108,31 @@ export function QuestionTabs({
           </SelectPrimitive.Root>
         </div>
 
-        <button
-          type="button"
-          onClick={onNewQuestion}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-dashed border-zinc-700 px-2.5 py-1.5 text-xs font-medium text-zinc-300 hover:border-indigo-500/60 hover:text-indigo-300 transition-colors cursor-pointer"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          <span>New Question</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {onOpenMockInterview && (
+            <button
+              type="button"
+              onClick={onOpenMockInterview}
+              className={cn(
+                'inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                activeView === 'mock-interview'
+                  ? 'border-indigo-500/70 bg-indigo-600/25 text-indigo-200'
+                  : 'border-zinc-700 bg-zinc-950/60 text-zinc-200 hover:border-indigo-500/60 hover:text-indigo-300',
+              )}
+            >
+              <PlaySquare className="h-3.5 w-3.5" />
+              <span>Mock Interview</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onNewQuestion}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-dashed border-zinc-700 px-2.5 py-1.5 text-xs font-medium text-zinc-300 hover:border-indigo-500/60 hover:text-indigo-300 transition-colors cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>New Question</span>
+          </button>
+        </div>
       </div>
     </div>
   );
