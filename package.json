@@ -12,11 +12,15 @@
     "electron:dev": "concurrently -k \"vite\" \"electron . --dev\"",
     "electron:start": "npm run build && electron .",
     "dist:linux": "npm run build && electron-builder --linux",
-    "dist:win": "npm run build && electron-builder --win"
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:exe": "npm run build && electron-builder --win portable"
   },
   "build": {
     "appId": "com.interviewprep.studio",
     "productName": "InterviewPrep Studio",
+    "directories": {
+      "output": "release"
+    },
     "files": [
       "dist/**/*",
       "electron/**/*"
@@ -30,8 +34,10 @@
     },
     "win": {
       "target": [
+        "portable",
         "nsis"
-      ]
+      ],
+      "signAndEditExecutable": false
     }
   },
   "keywords": [],

@@ -7,6 +7,8 @@ interface AppState {
   audioInputId: string;
   videoInputId: string;
   noiseSuppressionEnabled: boolean;
+  storageDirectoryPath: string | null;
+  webDirectoryHandle: FileSystemDirectoryHandle | null;
 
   // Navigation & active selection
   activeQuestionId: string | null;
@@ -19,6 +21,8 @@ interface AppState {
   setAudioInputId: (id: string) => void;
   setVideoInputId: (id: string) => void;
   setNoiseSuppressionEnabled: (enabled: boolean) => void;
+  setStorageDirectoryPath: (path: string | null) => void;
+  setWebDirectoryHandle: (handle: FileSystemDirectoryHandle | null) => void;
   setActiveQuestionId: (id: string | null) => void;
   setSelectedResponseId: (id: string | null) => void;
   setSettingsOpen: (open: boolean) => void;
@@ -35,6 +39,8 @@ export const useAppStore = create<AppState>()(
       audioInputId: 'default',
       videoInputId: 'default',
       noiseSuppressionEnabled: false,
+      storageDirectoryPath: null,
+      webDirectoryHandle: null,
       activeQuestionId: null,
       selectedResponseId: null,
       checkedResponseIds: [],
@@ -43,6 +49,8 @@ export const useAppStore = create<AppState>()(
       setAudioInputId: (audioInputId) => set({ audioInputId }),
       setVideoInputId: (videoInputId) => set({ videoInputId }),
       setNoiseSuppressionEnabled: (noiseSuppressionEnabled) => set({ noiseSuppressionEnabled }),
+      setStorageDirectoryPath: (storageDirectoryPath) => set({ storageDirectoryPath }),
+      setWebDirectoryHandle: (webDirectoryHandle) => set({ webDirectoryHandle }),
       setActiveQuestionId: (activeQuestionId) =>
         set({
           activeQuestionId,
@@ -74,6 +82,7 @@ export const useAppStore = create<AppState>()(
         audioInputId: state.audioInputId,
         videoInputId: state.videoInputId,
         noiseSuppressionEnabled: state.noiseSuppressionEnabled,
+        storageDirectoryPath: state.storageDirectoryPath,
         activeQuestionId: state.activeQuestionId,
       }),
     },

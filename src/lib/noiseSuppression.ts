@@ -15,28 +15,27 @@ async function getRnnoiseWasmBinary(): Promise<ArrayBuffer> {
   return cachedWasmBinary;
 }
 
-export interface NoiseSuppressedStream {
+export interface ProcessedAudioStream {
   stream: MediaStream;
   cleanup: () => void;
 }
 
 /**
- * Routes a raw MediaStream's audio track through RNNoise (@sapphi-red/web-noise-suppressor)
- * while preserving any video tracks. Falls back to the raw stream if AudioWorklet is unavailable.
+ * Normalizes microphone audio to 1-channel mono (preventing one-earcup playback
+ * on stereo/multi-channel mics) and optionally applies RNNoise AI noise suppression.
  */
-export async function applyNoiseSuppression(
+export async function processAudioStream(
   rawStream: MediaStream,
-): Promise<NoiseSuppressedStream> {
+  options: { noiseSuppression: boolean },
+): Promise<ProcessedAudioStream> {
   const audioTracks = rawStream.getAudioTracks();
-  if (
-    audioTracks.length === 0 ||
-    typeof AudioContext === 'undefined' ||
-    !('audioWorklet' in AudioContext.prototype)
-  ) {
-    return {
-      stream: rawStream,
-      cleanup: () => {},
-    };
+  if (audioTracks.length === 0 || typeof AudioContext === 'undefined') {
+    return { stream: rawStream, cleanup: () => {} };
+  }
+
+  const channelCount = audioTracks[0]?.getSettings?.().channelCount;
+  if (!options.noiseSuppression && channelCount === 1) {
+    return { stream: rawStream, cleanup: () => {} };
   }
 
   let ctx: AudioContext | null = null;
@@ -44,28 +43,38 @@ export async function applyNoiseSuppression(
 
   try {
     ctx = new AudioContext({ sampleRate: 48000 });
-    if (!ctx.audioWorklet) {
-      throw new Error('AudioWorklet unavailable');
-    }
     if (ctx.state === 'suspended') {
       await ctx.resume();
     }
 
-    const [wasmBinary] = await Promise.all([
-      getRnnoiseWasmBinary(),
-      ctx.audioWorklet.addModule(rnnoiseWorkletUrl),
-    ]);
-
     const source = ctx.createMediaStreamSource(rawStream);
+    const monoNode = ctx.createGain();
+    monoNode.channelCount = 1;
+    monoNode.channelCountMode = 'explicit';
+    monoNode.channelInterpretation = 'speakers';
+
     const destination = ctx.createMediaStreamDestination();
+    destination.channelCount = 1;
+    destination.channelCountMode = 'explicit';
 
-    rnnoiseNode = new RnnoiseWorkletNode(ctx, {
-      maxChannels: 1,
-      wasmBinary: wasmBinary.slice(0),
-    });
+    source.connect(monoNode);
 
-    source.connect(rnnoiseNode);
-    rnnoiseNode.connect(destination);
+    if (options.noiseSuppression && 'audioWorklet' in AudioContext.prototype && ctx.audioWorklet) {
+      const [wasmBinary] = await Promise.all([
+        getRnnoiseWasmBinary(),
+        ctx.audioWorklet.addModule(rnnoiseWorkletUrl),
+      ]);
+
+      rnnoiseNode = new RnnoiseWorkletNode(ctx, {
+        maxChannels: 1,
+        wasmBinary: wasmBinary.slice(0),
+      });
+
+      monoNode.connect(rnnoiseNode);
+      rnnoiseNode.connect(destination);
+    } else {
+      monoNode.connect(destination);
+    }
 
     const processedStream = new MediaStream([
       ...destination.stream.getAudioTracks(),
@@ -75,6 +84,7 @@ export async function applyNoiseSuppression(
     const cleanup = () => {
       try {
         source.disconnect();
+        monoNode.disconnect();
       } catch {
         // ignore disconnect errors on teardown
       }
@@ -90,9 +100,12 @@ export async function applyNoiseSuppression(
     return { stream: processedStream, cleanup };
   } catch {
     void ctx?.close();
-    return {
-      stream: rawStream,
-      cleanup: () => {},
-    };
+    return { stream: rawStream, cleanup: () => {} };
   }
+}
+
+export async function applyNoiseSuppression(
+  rawStream: MediaStream,
+): Promise<ProcessedAudioStream> {
+  return processAudioStream(rawStream, { noiseSuppression: true });
 }

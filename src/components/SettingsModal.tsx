@@ -1,6 +1,7 @@
-import { AudioWaveform, Camera, Mic, RefreshCw } from 'lucide-react';
+import { AudioWaveform, Camera, FolderOpen, Mic, RefreshCw, RotateCcw } from 'lucide-react';
 import { useEffect } from 'react';
 import { useMediaDevices } from '../hooks/useMediaDevices';
+import { isLocalDirectorySupported, pickLocalDirectory } from '../lib/directoryStorage';
 import { useAppStore } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Dialog, DialogContent } from './ui/Dialog';
@@ -13,9 +14,37 @@ export function SettingsModal() {
   const audioInputId = useAppStore((s) => s.audioInputId);
   const videoInputId = useAppStore((s) => s.videoInputId);
   const noiseSuppressionEnabled = useAppStore((s) => s.noiseSuppressionEnabled);
+  const storageDirectoryPath = useAppStore((s) => s.storageDirectoryPath);
+  const webDirectoryHandle = useAppStore((s) => s.webDirectoryHandle);
   const setAudioInputId = useAppStore((s) => s.setAudioInputId);
   const setVideoInputId = useAppStore((s) => s.setVideoInputId);
   const setNoiseSuppressionEnabled = useAppStore((s) => s.setNoiseSuppressionEnabled);
+  const setStorageDirectoryPath = useAppStore((s) => s.setStorageDirectoryPath);
+  const setWebDirectoryHandle = useAppStore((s) => s.setWebDirectoryHandle);
+
+  const directorySupported = isLocalDirectorySupported();
+  const activeDirectoryLabel = storageDirectoryPath || webDirectoryHandle?.name || null;
+
+  const handleChooseDirectory = async () => {
+    try {
+      const picked = await pickLocalDirectory();
+      if (!picked) return;
+      if (picked.kind === 'electron') {
+        setWebDirectoryHandle(null);
+        setStorageDirectoryPath(picked.path);
+      } else {
+        setStorageDirectoryPath(null);
+        setWebDirectoryHandle(picked.handle);
+      }
+    } catch {
+      // User cancelled picker
+    }
+  };
+
+  const handleResetDirectory = () => {
+    setStorageDirectoryPath(null);
+    setWebDirectoryHandle(null);
+  };
 
   const { audioDevices, videoDevices, isLoading, error, refreshDevices } = useMediaDevices();
 
@@ -104,6 +133,47 @@ export function SettingsModal() {
               checked={noiseSuppressionEnabled}
               onCheckedChange={setNoiseSuppressionEnabled}
             />
+          </div>
+
+          <div className="space-y-2.5 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3.5 py-3">
+            <div className="flex items-start gap-2.5">
+              <FolderOpen className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-zinc-200">Recordings Directory</p>
+                <p className="text-xs text-zinc-500">
+                  Choose a local folder where questions and responses are pulled from and saved to.
+                </p>
+                <p
+                  className="mt-1.5 truncate rounded-md border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 font-mono text-xs text-zinc-300"
+                  title={activeDirectoryLabel ?? 'App Default (IndexedDB)'}
+                >
+                  {activeDirectoryLabel ?? 'App Default (IndexedDB)'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pl-6">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void handleChooseDirectory()}
+                disabled={!directorySupported}
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                Choose Folder
+              </Button>
+              {activeDirectoryLabel && (
+                <Button variant="ghost" size="sm" onClick={handleResetDirectory}>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Use Default
+                </Button>
+              )}
+              {!directorySupported && (
+                <span className="text-[11px] text-zinc-500">
+                  Requires Electron desktop app or Chromium File System Access API.
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center justify-between border-t border-zinc-800 pt-4">

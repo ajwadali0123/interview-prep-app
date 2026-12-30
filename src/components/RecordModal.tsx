@@ -1,8 +1,18 @@
-import { AlertTriangle, Circle, Mic, RotateCcw, Save, Square, Video } from 'lucide-react';
+import {
+  AlertTriangle,
+  Circle,
+  Mic,
+  RotateCcw,
+  Save,
+  Square,
+  Video,
+  Volume2,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useMediaRecorder } from '../hooks/useMediaRecorder';
 import { formatDuration } from '../lib/utils';
 import { useAppStore } from '../store/useAppStore';
+import type { Question } from '../types';
 import { MediaPlayer } from './MediaPlayer';
 import { Button } from './ui/Button';
 import { Dialog, DialogContent } from './ui/Dialog';
@@ -21,6 +31,7 @@ interface RecordModalProps {
   onOpenChange: (open: boolean) => void;
   mode: 'question' | 'response';
   questionTitle?: string;
+  question?: Question | null;
   onSave: (payload: RecordSavePayload) => Promise<void>;
 }
 
@@ -29,6 +40,7 @@ export function RecordModal({
   onOpenChange,
   mode,
   questionTitle,
+  question,
   onSave,
 }: RecordModalProps) {
   const audioInputId = useAppStore((s) => s.audioInputId);
@@ -41,6 +53,8 @@ export function RecordModal({
   const [enableVideo, setEnableVideo] = useState(mode === 'response');
   const [readyForPreview, setReadyForPreview] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const [showQuestionPlayer, setShowQuestionPlayer] = useState(false);
 
   const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
 
@@ -67,9 +81,13 @@ export function RecordModal({
     if (open) {
       setTitle('');
       setEnableVideo(mode === 'response');
+      setShowDiscardConfirm(false);
+      setShowQuestionPlayer(false);
       setReadyForPreview(true);
     } else {
       setReadyForPreview(false);
+      setShowDiscardConfirm(false);
+      setShowQuestionPlayer(false);
       reset();
     }
   }, [open, mode, reset]);
@@ -103,6 +121,26 @@ export function RecordModal({
     }
   };
 
+  const hasUnsavedRecording =
+    status === 'recording' || (status === 'stopped' && recordedResult !== null);
+
+  const handleRequestClose = (nextOpen: boolean) => {
+    if (nextOpen) {
+      onOpenChange(true);
+      return;
+    }
+    if (hasUnsavedRecording && !isSaving) {
+      setShowDiscardConfirm(true);
+      return;
+    }
+    onOpenChange(false);
+  };
+
+  const handleConfirmDiscard = () => {
+    setShowDiscardConfirm(false);
+    onOpenChange(false);
+  };
+
   const modalTitle =
     mode === 'question'
       ? 'Record New Question'
@@ -114,8 +152,9 @@ export function RecordModal({
       : 'Recording with your configured microphone and camera.';
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={modalTitle} description={modalDesc} className="max-w-2xl">
+    <>
+      <Dialog open={open} onOpenChange={handleRequestClose}>
+        <DialogContent title={modalTitle} description={modalDesc} className="max-w-2xl">
         <div className="space-y-4">
           {mode === 'question' && (
             <div className="space-y-1.5">
@@ -130,6 +169,36 @@ export function RecordModal({
                 placeholder="e.g., Tell me about a challenging system design..."
                 className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
               />
+            </div>
+          )}
+
+          {mode === 'response' && question && (
+            <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3.5 py-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Volume2 className="h-4 w-4 shrink-0 text-indigo-400" />
+                  <span className="truncate text-sm font-medium text-zinc-200">
+                    Question Audio
+                  </span>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowQuestionPlayer((prev) => !prev)}
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  {showQuestionPlayer ? 'Hide Question' : 'Play Question'}
+                </Button>
+              </div>
+              {showQuestionPlayer && (
+                <MediaPlayer
+                  blob={question.mediaBlob}
+                  hasVideo={question.hasVideo}
+                  durationMs={question.durationMs}
+                  title={question.title}
+                  compact
+                />
+              )}
             </div>
           )}
 
@@ -231,7 +300,7 @@ export function RecordModal({
 
           {/* Controls */}
           <div className="flex items-center justify-between pt-1">
-            <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+            <Button variant="ghost" size="sm" onClick={() => handleRequestClose(false)}>
               Cancel
             </Button>
 
@@ -284,5 +353,27 @@ export function RecordModal({
         </div>
       </DialogContent>
     </Dialog>
+
+      <Dialog open={showDiscardConfirm} onOpenChange={setShowDiscardConfirm}>
+        <DialogContent
+          title="Discard Recording?"
+          description={
+            status === 'recording'
+              ? 'You are currently recording. Closing now will stop and discard your recording.'
+              : 'You have an unsaved recording. Are you sure you want to discard it?'
+          }
+          className="max-w-md"
+        >
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => setShowDiscardConfirm(false)}>
+              Keep Recording
+            </Button>
+            <Button variant="danger" size="sm" onClick={handleConfirmDiscard}>
+              Discard
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

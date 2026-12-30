@@ -1,0 +1,329 @@
+import type { InterviewResponse, Question } from '../types';
+import type { LibraryIndex, StoredQuestionMeta, StoredResponseMeta } from '../types/electron';
+
+export type DirectoryTarget =
+  | { kind: 'electron'; path: string }
+  | { kind: 'web'; handle: FileSystemDirectoryHandle };
+
+interface WebShowDirectoryPicker {
+  (options?: { mode?: 'read' | 'readwrite' }): Promise<FileSystemDirectoryHandle>;
+}
+
+function getWebDirectoryPicker(): WebShowDirectoryPicker | undefined {
+  return (window as unknown as { showDirectoryPicker?: WebShowDirectoryPicker })
+    .showDirectoryPicker;
+}
+
+export function isLocalDirectorySupported(): boolean {
+  return Boolean(window.electronFS || getWebDirectoryPicker());
+}
+
+export async function pickLocalDirectory(): Promise<DirectoryTarget | null> {
+  if (window.electronFS) {
+    const selectedPath = await window.electronFS.pickDirectory();
+    return selectedPath ? { kind: 'electron', path: selectedPath } : null;
+  }
+
+  const picker = getWebDirectoryPicker();
+  if (!picker) return null;
+
+  const handle = await picker({ mode: 'readwrite' });
+  return { kind: 'web', handle };
+}
+
+function extensionFromMime(mimeType: string): string {
+  if (mimeType.includes('mp4')) return 'mp4';
+  if (mimeType.includes('ogg')) return 'ogg';
+  return 'webm';
+}
+
+async function readWebMediaFile(
+  dirHandle: FileSystemDirectoryHandle,
+  fileName: string,
+): Promise<Uint8Array> {
+  const mediaDir = await dirHandle.getDirectoryHandle('media');
+  const fileHandle = await mediaDir.getFileHandle(fileName);
+  const file = await fileHandle.getFile();
+  return new Uint8Array(await file.arrayBuffer());
+}
+
+async function writeWebMediaFile(
+  dirHandle: FileSystemDirectoryHandle,
+  fileName: string,
+  bytes: Uint8Array,
+): Promise<void> {
+  const mediaDir = await dirHandle.getDirectoryHandle('media', { create: true });
+  const fileHandle = await mediaDir.getFileHandle(fileName, { create: true });
+  const writable = await fileHandle.createWritable();
+  await writable.write(new Blob([bytes.buffer as ArrayBuffer]));
+  await writable.close();
+}
+
+async function saveIndex(target: DirectoryTarget, index: LibraryIndex): Promise<void> {
+  if (target.kind === 'electron') {
+    await window.electronFS!.saveLibraryIndex(target.path, index);
+    return;
+  }
+  const fileHandle = await target.handle.getFileHandle('library.json', { create: true });
+  const writable = await fileHandle.createWritable();
+  await writable.write(JSON.stringify(index, null, 2));
+  await writable.close();
+}
+
+async function saveMedia(
+  target: DirectoryTarget,
+  fileName: string,
+  blob: Blob,
+): Promise<void> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  if (target.kind === 'electron') {
+    await window.electronFS!.saveMediaFile(target.path, fileName, bytes);
+    return;
+  }
+  await writeWebMediaFile(target.handle, fileName, bytes);
+}
+
+async function deleteMedia(target: DirectoryTarget, fileNames: string[]): Promise<void> {
+  if (fileNames.length === 0) return;
+  if (target.kind === 'electron') {
+    await window.electronFS!.deleteMediaFiles(target.path, fileNames);
+    return;
+  }
+  try {
+    const mediaDir = await target.handle.getDirectoryHandle('media');
+    for (const fileName of fileNames) {
+      try {
+        await mediaDir.removeEntry(fileName);
+      } catch {
+        // Ignore missing files
+      }
+    }
+  } catch {
+    // media/ folder may not exist yet
+  }
+}
+
+export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
+  questions: Question[];
+  responses: InterviewResponse[];
+  index: LibraryIndex;
+}> {
+  if (target.kind === 'electron') {
+    const loaded = await window.electronFS!.loadLibrary(target.path);
+    const questions: Question[] = loaded.questions.map(({ bytes, fileName: _f, ...meta }) => ({
+      ...meta,
+      mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: meta.mimeType }),
+    }));
+    const responses: InterviewResponse[] = loaded.responses.map(
+      ({ bytes, fileName: _f, ...meta }) => ({
+        ...meta,
+        mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: meta.mimeType }),
+      }),
+    );
+    const index: LibraryIndex = {
+      questions: loaded.questions.map(({ bytes: _b, ...meta }) => meta),
+      responses: loaded.responses.map(({ bytes: _b, ...meta }) => meta),
+    };
+    return {
+      questions: questions.sort((a, b) => a.createdAt - b.createdAt),
+      responses: responses.sort((a, b) => b.createdAt - a.createdAt),
+      index,
+    };
+  }
+
+  let index: LibraryIndex = { questions: [], responses: [] };
+  try {
+    const indexFileHandle = await target.handle.getFileHandle('library.json');
+    const file = await indexFileHandle.getFile();
+    const parsed = JSON.parse(await file.text()) as Partial<LibraryIndex>;
+    index = {
+      questions: Array.isArray(parsed.questions) ? parsed.questions : [],
+      responses: Array.isArray(parsed.responses) ? parsed.responses : [],
+    };
+  } catch {
+    // Fresh directory with no library.json yet
+  }
+
+  const questions: Question[] = [];
+  const validQuestionMeta: StoredQuestionMeta[] = [];
+  for (const q of index.questions) {
+    try {
+      const bytes = await readWebMediaFile(target.handle, q.fileName);
+      validQuestionMeta.push(q);
+      questions.push({
+        id: q.id,
+        title: q.title,
+        hasVideo: q.hasVideo,
+        mimeType: q.mimeType,
+        durationMs: q.durationMs,
+        createdAt: q.createdAt,
+        mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: q.mimeType }),
+      });
+    } catch {
+      // Skip missing file
+    }
+  }
+
+  const responses: InterviewResponse[] = [];
+  const validResponseMeta: StoredResponseMeta[] = [];
+  for (const r of index.responses) {
+    try {
+      const bytes = await readWebMediaFile(target.handle, r.fileName);
+      validResponseMeta.push(r);
+      responses.push({
+        id: r.id,
+        questionId: r.questionId,
+        hasVideo: r.hasVideo,
+        mimeType: r.mimeType,
+        durationMs: r.durationMs,
+        starred: r.starred,
+        createdAt: r.createdAt,
+        mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: r.mimeType }),
+      });
+    } catch {
+      // Skip missing file
+    }
+  }
+
+  return {
+    questions: questions.sort((a, b) => a.createdAt - b.createdAt),
+    responses: responses.sort((a, b) => b.createdAt - a.createdAt),
+    index: { questions: validQuestionMeta, responses: validResponseMeta },
+  };
+}
+
+export async function createDirectoryQuestion(
+  target: DirectoryTarget,
+  index: LibraryIndex,
+  input: Omit<Question, 'id' | 'createdAt'>,
+): Promise<{ question: Question; nextIndex: LibraryIndex }> {
+  const id = crypto.randomUUID();
+  const createdAt = Date.now();
+  const title = input.title.trim() || 'Untitled Question';
+  const fileName = `q_${id}.${extensionFromMime(input.mimeType)}`;
+
+  await saveMedia(target, fileName, input.mediaBlob);
+
+  const meta: StoredQuestionMeta = {
+    id,
+    title,
+    hasVideo: input.hasVideo,
+    mimeType: input.mimeType,
+    durationMs: input.durationMs,
+    createdAt,
+    fileName,
+  };
+  const nextIndex: LibraryIndex = {
+    ...index,
+    questions: [...index.questions, meta],
+  };
+  await saveIndex(target, nextIndex);
+
+  return {
+    question: { ...input, id, title, createdAt },
+    nextIndex,
+  };
+}
+
+export async function renameDirectoryQuestion(
+  target: DirectoryTarget,
+  index: LibraryIndex,
+  id: string,
+  title: string,
+): Promise<LibraryIndex> {
+  const trimmed = title.trim();
+  if (!trimmed) return index;
+  const nextIndex: LibraryIndex = {
+    ...index,
+    questions: index.questions.map((q) => (q.id === id ? { ...q, title: trimmed } : q)),
+  };
+  await saveIndex(target, nextIndex);
+  return nextIndex;
+}
+
+export async function deleteDirectoryQuestion(
+  target: DirectoryTarget,
+  index: LibraryIndex,
+  id: string,
+): Promise<LibraryIndex> {
+  const questionMeta = index.questions.find((q) => q.id === id);
+  const childResponses = index.responses.filter((r) => r.questionId === id);
+  const filesToDelete = [
+    ...(questionMeta ? [questionMeta.fileName] : []),
+    ...childResponses.map((r) => r.fileName),
+  ];
+
+  const nextIndex: LibraryIndex = {
+    questions: index.questions.filter((q) => q.id !== id),
+    responses: index.responses.filter((r) => r.questionId !== id),
+  };
+  await saveIndex(target, nextIndex);
+  await deleteMedia(target, filesToDelete);
+  return nextIndex;
+}
+
+export async function createDirectoryResponse(
+  target: DirectoryTarget,
+  index: LibraryIndex,
+  input: Omit<InterviewResponse, 'id' | 'createdAt' | 'starred'>,
+): Promise<{ response: InterviewResponse; nextIndex: LibraryIndex }> {
+  const id = crypto.randomUUID();
+  const createdAt = Date.now();
+  const fileName = `r_${id}.${extensionFromMime(input.mimeType)}`;
+
+  await saveMedia(target, fileName, input.mediaBlob);
+
+  const meta: StoredResponseMeta = {
+    id,
+    questionId: input.questionId,
+    hasVideo: input.hasVideo,
+    mimeType: input.mimeType,
+    durationMs: input.durationMs,
+    starred: false,
+    createdAt,
+    fileName,
+  };
+  const nextIndex: LibraryIndex = {
+    ...index,
+    responses: [...index.responses, meta],
+  };
+  await saveIndex(target, nextIndex);
+
+  return {
+    response: { ...input, id, starred: false, createdAt },
+    nextIndex,
+  };
+}
+
+export async function toggleDirectoryResponseStar(
+  target: DirectoryTarget,
+  index: LibraryIndex,
+  id: string,
+): Promise<LibraryIndex> {
+  const nextIndex: LibraryIndex = {
+    ...index,
+    responses: index.responses.map((r) => (r.id === id ? { ...r, starred: !r.starred } : r)),
+  };
+  await saveIndex(target, nextIndex);
+  return nextIndex;
+}
+
+export async function deleteDirectoryResponses(
+  target: DirectoryTarget,
+  index: LibraryIndex,
+  ids: string[],
+): Promise<LibraryIndex> {
+  if (ids.length === 0) return index;
+  const idSet = new Set(ids);
+  const filesToDelete = index.responses
+    .filter((r) => idSet.has(r.id))
+    .map((r) => r.fileName);
+
+  const nextIndex: LibraryIndex = {
+    ...index,
+    responses: index.responses.filter((r) => !idSet.has(r.id)),
+  };
+  await saveIndex(target, nextIndex);
+  await deleteMedia(target, filesToDelete);
+  return nextIndex;
+}

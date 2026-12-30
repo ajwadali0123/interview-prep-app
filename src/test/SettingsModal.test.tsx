@@ -31,9 +31,18 @@ describe('SettingsModal', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    delete window.electronFS;
   });
 
-  it('lists detected audio and video devices and toggles background noise suppression', async () => {
+  it('lists detected audio and video devices, toggles noise suppression, and picks a folder', async () => {
+    window.electronFS = {
+      pickDirectory: vi.fn().mockResolvedValue('/home/user/InterviewRecordings'),
+      loadLibrary: vi.fn(),
+      saveLibraryIndex: vi.fn(),
+      saveMediaFile: vi.fn(),
+      deleteMediaFiles: vi.fn(),
+    };
+
     render(<SettingsModal />);
 
     expect(screen.getByText('Audio & Video Settings')).toBeInTheDocument();
@@ -47,5 +56,10 @@ describe('SettingsModal', () => {
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(toggle);
     expect(useAppStore.getState().noiseSuppressionEnabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: /Choose Folder/i }));
+    await waitFor(() => {
+      expect(useAppStore.getState().storageDirectoryPath).toBe('/home/user/InterviewRecordings');
+    });
   });
 });

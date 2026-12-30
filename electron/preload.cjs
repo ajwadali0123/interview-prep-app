@@ -1,5 +1,16 @@
-const { contextBridge } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronEnv', {
   platform: process.platform,
+});
+
+contextBridge.exposeInMainWorld('electronFS', {
+  pickDirectory: () => ipcRenderer.invoke('fs:pickDirectory'),
+  loadLibrary: (dirPath) => ipcRenderer.invoke('fs:loadLibrary', dirPath),
+  saveLibraryIndex: (dirPath, indexData) =>
+    ipcRenderer.invoke('fs:saveLibraryIndex', dirPath, indexData),
+  saveMediaFile: (dirPath, fileName, bytes) =>
+    ipcRenderer.invoke('fs:saveMediaFile', dirPath, fileName, bytes),
+  deleteMediaFiles: (dirPath, fileNames) =>
+    ipcRenderer.invoke('fs:deleteMediaFiles', dirPath, fileNames),
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { applyNoiseSuppression } from '../lib/noiseSuppression';
+import { processAudioStream } from '../lib/noiseSuppression';
 import { getSupportedMimeType } from '../lib/utils';
 
 export type RecorderStatus = 'idle' | 'initializing' | 'previewing' | 'recording' | 'stopped';
@@ -81,13 +81,11 @@ export function useMediaRecorder({
     }
 
     const hasCustomAudioDevice = Boolean(audioDeviceId && audioDeviceId !== 'default');
-    const audioConstraint: boolean | MediaTrackConstraints =
-      hasCustomAudioDevice || noiseSuppression
-        ? {
-            ...(noiseSuppression ? { noiseSuppression: true } : {}),
-            ...(hasCustomAudioDevice ? { deviceId: { exact: audioDeviceId } } : {}),
-          }
-        : true;
+    const audioConstraint: MediaTrackConstraints = {
+      channelCount: { ideal: 1 },
+      ...(noiseSuppression ? { noiseSuppression: true } : {}),
+      ...(hasCustomAudioDevice ? { deviceId: { exact: audioDeviceId } } : {}),
+    };
 
     const videoConstraint: boolean | MediaTrackConstraints = enableVideo
       ? videoDeviceId && videoDeviceId !== 'default'
@@ -121,7 +119,7 @@ export function useMediaRecorder({
           } catch {
             // If a specific audio device failed, fall back to default microphone
             rawStream = await navigator.mediaDevices.getUserMedia({
-              audio: true,
+              audio: { channelCount: { ideal: 1 } },
               video: false,
             });
           }
@@ -141,18 +139,15 @@ export function useMediaRecorder({
 
       rawStreamRef.current = rawStream;
 
-      let finalStream = rawStream;
-      if (noiseSuppression) {
-        const suppressed = await applyNoiseSuppression(rawStream);
-        if (attemptId !== previewAttemptRef.current) {
-          suppressed.cleanup();
-          suppressed.stream.getTracks().forEach((t) => t.stop());
-          rawStream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        finalStream = suppressed.stream;
-        noiseCleanupRef.current = suppressed.cleanup;
+      const processed = await processAudioStream(rawStream, { noiseSuppression });
+      if (attemptId !== previewAttemptRef.current) {
+        processed.cleanup();
+        processed.stream.getTracks().forEach((t) => t.stop());
+        rawStream.getTracks().forEach((t) => t.stop());
+        return;
       }
+      const finalStream = processed.stream;
+      noiseCleanupRef.current = processed.cleanup;
 
       streamRef.current = finalStream;
       setStream(finalStream);

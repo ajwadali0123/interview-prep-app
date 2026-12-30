@@ -1,4 +1,3 @@
-import { useLiveQuery } from 'dexie-react-hooks';
 import { Mic, Plus, Settings } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Header } from './components/Header';
@@ -7,15 +6,7 @@ import { QuestionTabs } from './components/QuestionTabs';
 import { RecordModal, type RecordSavePayload } from './components/RecordModal';
 import { SettingsModal } from './components/SettingsModal';
 import { Button } from './components/ui/Button';
-import {
-  createQuestion,
-  createResponse,
-  db,
-  deleteQuestion,
-  deleteResponses,
-  toggleResponseStar,
-  updateQuestionTitle,
-} from './db/database';
+import { useInterviewLibrary } from './hooks/useInterviewLibrary';
 import { useAppStore } from './store/useAppStore';
 
 export function App() {
@@ -33,7 +24,17 @@ export function App() {
 
   const [recordMode, setRecordMode] = useState<'question' | 'response' | null>(null);
 
-  const questions = useLiveQuery(() => db.questions.orderBy('createdAt').toArray(), []) ?? [];
+  const {
+    questions,
+    responses,
+    libraryError,
+    addQuestion,
+    renameQuestion,
+    removeQuestion,
+    addResponse,
+    toggleStar,
+    removeResponses,
+  } = useInterviewLibrary(activeQuestionId);
 
   const activeQuestion =
     questions.find((q) => q.id === activeQuestionId) ?? questions[0] ?? null;
@@ -41,23 +42,20 @@ export function App() {
   useEffect(() => {
     if (!activeQuestionId && questions.length > 0) {
       setActiveQuestionId(questions[0].id);
-    } else if (activeQuestionId && questions.length > 0 && !questions.some((q) => q.id === activeQuestionId)) {
+    } else if (
+      activeQuestionId &&
+      questions.length > 0 &&
+      !questions.some((q) => q.id === activeQuestionId)
+    ) {
       setActiveQuestionId(questions[0].id);
     } else if (questions.length === 0 && activeQuestionId !== null) {
       setActiveQuestionId(null);
     }
   }, [questions, activeQuestionId, setActiveQuestionId]);
 
-  const responses =
-    useLiveQuery(async () => {
-      if (!activeQuestion) return [];
-      const items = await db.responses.where('questionId').equals(activeQuestion.id).toArray();
-      return items.sort((a, b) => b.createdAt - a.createdAt);
-    }, [activeQuestion?.id]) ?? [];
-
   const handleSaveRecording = async (payload: RecordSavePayload) => {
     if (recordMode === 'question') {
-      const created = await createQuestion({
+      const created = await addQuestion({
         title: payload.title || 'Untitled Question',
         hasVideo: payload.hasVideo,
         mediaBlob: payload.blob,
@@ -66,7 +64,7 @@ export function App() {
       });
       setActiveQuestionId(created.id);
     } else if (recordMode === 'response' && activeQuestion) {
-      const created = await createResponse({
+      const created = await addResponse({
         questionId: activeQuestion.id,
         hasVideo: payload.hasVideo,
         mediaBlob: payload.blob,
@@ -79,12 +77,12 @@ export function App() {
 
   const handleDeleteQuestion = async () => {
     if (!activeQuestion) return;
-    await deleteQuestion(activeQuestion.id);
+    await removeQuestion(activeQuestion.id);
   };
 
   const handleDeleteSelectedResponses = async () => {
     if (checkedResponseIds.length === 0) return;
-    await deleteResponses(checkedResponseIds);
+    await removeResponses(checkedResponseIds);
     if (selectedResponseId && checkedResponseIds.includes(selectedResponseId)) {
       setSelectedResponseId(null);
     }
@@ -97,6 +95,12 @@ export function App() {
         onNewQuestion={() => setRecordMode('question')}
         onOpenSettings={() => setSettingsOpen(true)}
       />
+
+      {libraryError && (
+        <div className="border-b border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-200 sm:px-6">
+          {libraryError}
+        </div>
+      )}
 
       {questions.length > 0 && (
         <QuestionTabs
@@ -114,11 +118,11 @@ export function App() {
             responses={responses}
             selectedResponseId={selectedResponseId}
             checkedResponseIds={checkedResponseIds}
-            onRenameQuestion={(title) => updateQuestionTitle(activeQuestion.id, title)}
+            onRenameQuestion={(title) => renameQuestion(activeQuestion.id, title)}
             onDeleteQuestion={handleDeleteQuestion}
             onCreateResponse={() => setRecordMode('response')}
             onSelectResponse={setSelectedResponseId}
-            onToggleStar={(id) => void toggleResponseStar(id)}
+            onToggleStar={(id) => void toggleStar(id)}
             onToggleCheck={toggleResponseChecked}
             onSelectAllUnstarred={() => selectAllUnstarred(responses)}
             onClearSelection={clearCheckedResponses}
@@ -157,6 +161,7 @@ export function App() {
         }}
         mode={recordMode ?? 'question'}
         questionTitle={activeQuestion?.title}
+        question={recordMode === 'response' ? activeQuestion : null}
         onSave={handleSaveRecording}
       />
 

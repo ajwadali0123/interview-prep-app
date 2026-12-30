@@ -1,4 +1,5 @@
-const { app, BrowserWindow, session } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, session } = require('electron');
+const fs = require('fs/promises');
 const http = require('http');
 const path = require('path');
 
@@ -69,6 +70,92 @@ app.whenReady().then(() => {
 
   session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
     return permission === 'media';
+  });
+
+  // Local directory storage IPC handlers
+  ipcMain.handle('fs:pickDirectory', async () => {
+    const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+    const result = await dialog.showOpenDialog(win, {
+      title: 'Choose Recordings Directory',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return null;
+    }
+    return result.filePaths[0];
+  });
+
+  ipcMain.handle('fs:loadLibrary', async (_event, dirPath) => {
+    const indexPath = path.join(dirPath, 'library.json');
+    let index = { questions: [], responses: [] };
+    try {
+      const raw = await fs.readFile(indexPath, 'utf-8');
+      const parsed = JSON.parse(raw);
+      index = {
+        questions: Array.isArray(parsed.questions) ? parsed.questions : [],
+        responses: Array.isArray(parsed.responses) ? parsed.responses : [],
+      };
+    } catch (err) {
+      if (err && err.code !== 'ENOENT') {
+        throw err;
+      }
+    }
+
+    const mediaDir = path.join(dirPath, 'media');
+    const readMedia = async (fileName) => {
+      const safeName = path.basename(fileName);
+      const buf = await fs.readFile(path.join(mediaDir, safeName));
+      return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+    };
+
+    const questions = [];
+    for (const q of index.questions) {
+      try {
+        const bytes = await readMedia(q.fileName);
+        questions.push({ ...q, bytes });
+      } catch {
+        // Skip entries whose media file was manually removed
+      }
+    }
+
+    const responses = [];
+    for (const r of index.responses) {
+      try {
+        const bytes = await readMedia(r.fileName);
+        responses.push({ ...r, bytes });
+      } catch {
+        // Skip entries whose media file was manually removed
+      }
+    }
+
+    return { questions, responses };
+  });
+
+  ipcMain.handle('fs:saveLibraryIndex', async (_event, dirPath, indexData) => {
+    await fs.mkdir(dirPath, { recursive: true });
+    const indexPath = path.join(dirPath, 'library.json');
+    await fs.writeFile(indexPath, JSON.stringify(indexData, null, 2), 'utf-8');
+  });
+
+  ipcMain.handle('fs:saveMediaFile', async (_event, dirPath, fileName, bytes) => {
+    const mediaDir = path.join(dirPath, 'media');
+    await fs.mkdir(mediaDir, { recursive: true });
+    const safeName = path.basename(fileName);
+    await fs.writeFile(path.join(mediaDir, safeName), Buffer.from(bytes));
+  });
+
+  ipcMain.handle('fs:deleteMediaFiles', async (_event, dirPath, fileNames) => {
+    const mediaDir = path.join(dirPath, 'media');
+    for (const fileName of fileNames) {
+      const safeName = path.basename(fileName);
+      try {
+        await fs.unlink(path.join(mediaDir, safeName));
+      } catch (err) {
+        if (!err || err.code !== 'ENOENT') {
+          throw err;
+        }
+      }
+    }
   });
 
   createWindow();

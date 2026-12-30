@@ -44,9 +44,10 @@ describe('useMediaRecorder', () => {
       getAudioTracks: () => [{ kind: 'audio', stop: stopTrack }],
     } as unknown as MediaStream;
 
+    const getUserMedia = vi.fn().mockResolvedValue(mockStream);
     vi.stubGlobal('navigator', {
       mediaDevices: {
-        getUserMedia: vi.fn().mockResolvedValue(mockStream),
+        getUserMedia,
       },
     });
 
@@ -61,6 +62,12 @@ describe('useMediaRecorder', () => {
     await act(async () => {
       await result.current.startPreview();
     });
+
+    expect(getUserMedia).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audio: expect.objectContaining({ channelCount: { ideal: 1 } }),
+      }),
+    );
 
     expect(result.current.status).toBe('previewing');
     expect(result.current.actualHasVideo).toBe(true);
