@@ -46,6 +46,7 @@ export function MockInterviewModal({
   const audioInputId = useAppStore((s) => s.audioInputId);
   const videoInputId = useAppStore((s) => s.videoInputId);
   const noiseSuppressionEnabled = useAppStore((s) => s.noiseSuppressionEnabled);
+  const recordSystemAudio = useAppStore((s) => s.recordSystemAudio);
 
   const [label, setLabel] = useState('');
   const [enableVideo, setEnableVideo] = useState(true);
@@ -77,6 +78,7 @@ export function MockInterviewModal({
     videoDeviceId: videoInputId,
     enableVideo,
     noiseSuppression: noiseSuppressionEnabled,
+    recordSystemAudio,
   });
 
   const stopPromptPlayback = useCallback(() => {

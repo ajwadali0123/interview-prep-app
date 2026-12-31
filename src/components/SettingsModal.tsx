@@ -5,6 +5,7 @@ import {
   DownloadCloud,
   FolderOpen,
   Mic,
+  MonitorSpeaker,
   RefreshCw,
   RotateCcw,
   Trash2,
@@ -37,11 +38,13 @@ export function SettingsModal() {
   const audioInputId = useAppStore((s) => s.audioInputId);
   const videoInputId = useAppStore((s) => s.videoInputId);
   const noiseSuppressionEnabled = useAppStore((s) => s.noiseSuppressionEnabled);
+  const recordSystemAudio = useAppStore((s) => s.recordSystemAudio);
   const storageDirectoryPath = useAppStore((s) => s.storageDirectoryPath);
   const webDirectoryHandle = useAppStore((s) => s.webDirectoryHandle);
   const setAudioInputId = useAppStore((s) => s.setAudioInputId);
   const setVideoInputId = useAppStore((s) => s.setVideoInputId);
   const setNoiseSuppressionEnabled = useAppStore((s) => s.setNoiseSuppressionEnabled);
+  const setRecordSystemAudio = useAppStore((s) => s.setRecordSystemAudio);
   const setStorageDirectoryPath = useAppStore((s) => s.setStorageDirectoryPath);
   const setWebDirectoryHandle = useAppStore((s) => s.setWebDirectoryHandle);
   const setActiveQuestionId = useAppStore((s) => s.setActiveQuestionId);
@@ -304,6 +307,28 @@ export function SettingsModal() {
               id="noise-suppression-switch"
               checked={noiseSuppressionEnabled}
               onCheckedChange={setNoiseSuppressionEnabled}
+            />
+          </div>
+
+          <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950/60 px-3.5 py-3">
+            <div className="flex items-start gap-2.5 pr-4">
+              <MonitorSpeaker className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
+              <div>
+                <label
+                  htmlFor="system-audio-switch"
+                  className="text-sm font-medium text-zinc-200 cursor-pointer"
+                >
+                  Record Computer Audio
+                </label>
+                <p className="text-xs text-zinc-500">
+                  Mix system/call audio (e.g., Zoom, Meet, Discord) with your microphone.
+                </p>
+              </div>
+            </div>
+            <Switch
+              id="system-audio-switch"
+              checked={recordSystemAudio}
+              onCheckedChange={setRecordSystemAudio}
             />
           </div>
 

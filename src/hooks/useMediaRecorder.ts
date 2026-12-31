@@ -9,6 +9,7 @@ interface UseMediaRecorderOptions {
   videoDeviceId: string;
   enableVideo: boolean;
   noiseSuppression?: boolean;
+  recordSystemAudio?: boolean;
 }
 
 interface RecordedResult {
@@ -23,6 +24,7 @@ export function useMediaRecorder({
   videoDeviceId,
   enableVideo,
   noiseSuppression = false,
+  recordSystemAudio = false,
 }: UseMediaRecorderOptions) {
   const [status, setStatus] = useState<RecorderStatus>('idle');
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +38,7 @@ export function useMediaRecorder({
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
   const rawStreamRef = useRef<MediaStream | null>(null);
+  const systemAudioStreamRef = useRef<MediaStream | null>(null);
   const noiseCleanupRef = useRef<(() => void) | null>(null);
   const previewAttemptRef = useRef<number>(0);
   const timerRef = useRef<number | null>(null);
@@ -60,6 +63,10 @@ export function useMediaRecorder({
     if (rawStreamRef.current) {
       rawStreamRef.current.getTracks().forEach((track) => track.stop());
       rawStreamRef.current = null;
+    }
+    if (systemAudioStreamRef.current) {
+      systemAudioStreamRef.current.getTracks().forEach((track) => track.stop());
+      systemAudioStreamRef.current = null;
     }
     setStream(null);
   }, []);
@@ -139,10 +146,51 @@ export function useMediaRecorder({
 
       rawStreamRef.current = rawStream;
 
-      const processed = await processAudioStream(rawStream, { noiseSuppression });
+      let systemAudioStream: MediaStream | null = null;
+      if (recordSystemAudio) {
+        if (navigator.mediaDevices?.getDisplayMedia) {
+          try {
+            const displayStream = await navigator.mediaDevices.getDisplayMedia({
+              video: true,
+              audio: true,
+            });
+            displayStream.getVideoTracks().forEach((t) => t.stop());
+            if (displayStream.getAudioTracks().length > 0) {
+              systemAudioStream = new MediaStream(displayStream.getAudioTracks());
+              systemAudioStreamRef.current = systemAudioStream;
+            } else if (attemptId === previewAttemptRef.current) {
+              setWarning((prev) =>
+                prev ?? 'Computer audio unavailable — recording microphone only.',
+              );
+            }
+          } catch {
+            if (attemptId === previewAttemptRef.current) {
+              setWarning((prev) =>
+                prev ?? 'Computer audio unavailable — recording microphone only.',
+              );
+            }
+          }
+        } else if (attemptId === previewAttemptRef.current) {
+          setWarning((prev) =>
+            prev ?? 'Computer audio capture is not supported in this browser.',
+          );
+        }
+      }
+
+      if (attemptId !== previewAttemptRef.current) {
+        systemAudioStream?.getTracks().forEach((t) => t.stop());
+        rawStream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      const processed = await processAudioStream(rawStream, {
+        noiseSuppression,
+        systemAudioStream,
+      });
       if (attemptId !== previewAttemptRef.current) {
         processed.cleanup();
         processed.stream.getTracks().forEach((t) => t.stop());
+        systemAudioStream?.getTracks().forEach((t) => t.stop());
         rawStream.getTracks().forEach((t) => t.stop());
         return;
       }

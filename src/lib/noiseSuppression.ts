@@ -22,24 +22,29 @@ export interface ProcessedAudioStream {
 
 /**
  * Normalizes microphone audio to 1-channel mono (preventing one-earcup playback
- * on stereo/multi-channel mics) and optionally applies RNNoise AI noise suppression.
+ * on stereo/multi-channel mics), optionally applies RNNoise AI noise suppression
+ * to the microphone, and optionally mixes in computer/system audio.
  */
 export async function processAudioStream(
   rawStream: MediaStream,
-  options: { noiseSuppression: boolean },
+  options: { noiseSuppression: boolean; systemAudioStream?: MediaStream | null },
 ): Promise<ProcessedAudioStream> {
   const audioTracks = rawStream.getAudioTracks();
+  const hasSystemAudio = Boolean(
+    options.systemAudioStream && options.systemAudioStream.getAudioTracks().length > 0,
+  );
   if (audioTracks.length === 0 || typeof AudioContext === 'undefined') {
     return { stream: rawStream, cleanup: () => {} };
   }
 
   const channelCount = audioTracks[0]?.getSettings?.().channelCount;
-  if (!options.noiseSuppression && channelCount === 1) {
+  if (!options.noiseSuppression && channelCount === 1 && !hasSystemAudio) {
     return { stream: rawStream, cleanup: () => {} };
   }
 
   let ctx: AudioContext | null = null;
   let rnnoiseNode: RnnoiseWorkletNode | null = null;
+  let systemSource: MediaStreamAudioSourceNode | null = null;
 
   try {
     ctx = new AudioContext({ sampleRate: 48000 });
@@ -76,6 +81,11 @@ export async function processAudioStream(
       monoNode.connect(destination);
     }
 
+    if (hasSystemAudio && options.systemAudioStream) {
+      systemSource = ctx.createMediaStreamSource(options.systemAudioStream);
+      systemSource.connect(destination);
+    }
+
     const processedStream = new MediaStream([
       ...destination.stream.getAudioTracks(),
       ...rawStream.getVideoTracks(),
@@ -85,6 +95,7 @@ export async function processAudioStream(
       try {
         source.disconnect();
         monoNode.disconnect();
+        systemSource?.disconnect();
       } catch {
         // ignore disconnect errors on teardown
       }

@@ -74,6 +74,7 @@ export function RecordModal({
   const audioInputId = useAppStore((s) => s.audioInputId);
   const videoInputId = useAppStore((s) => s.videoInputId);
   const noiseSuppressionEnabled = useAppStore((s) => s.noiseSuppressionEnabled);
+  const recordSystemAudio = useAppStore((s) => s.recordSystemAudio);
 
   const [title, setTitle] = useState('');
   // Questions: audio + optional video (default off so it's optional, toggleable on).
@@ -107,6 +108,7 @@ export function RecordModal({
     videoDeviceId: videoInputId,
     enableVideo,
     noiseSuppression: noiseSuppressionEnabled,
+    recordSystemAudio,
   });
 
   useEffect(() => {

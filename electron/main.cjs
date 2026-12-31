@@ -1,6 +1,7 @@
 const {
   app,
   BrowserWindow,
+  desktopCapturer,
   dialog,
   ipcMain,
   net,
@@ -236,9 +237,13 @@ if (!gotSingleInstanceLock) {
     }
   }
 
-  // Allow microphone and camera access in Electron on Linux, Windows, and macOS
+  // Allow microphone, camera, and system audio capture in Electron on Linux, Windows, and macOS
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    if (permission === 'media' || permission === 'mediaKeySystem') {
+    if (
+      permission === 'media' ||
+      permission === 'mediaKeySystem' ||
+      permission === 'display-capture'
+    ) {
       callback(true);
       return;
     }
@@ -246,7 +251,22 @@ if (!gotSingleInstanceLock) {
   });
 
   session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
-    return permission === 'media';
+    return permission === 'media' || permission === 'display-capture';
+  });
+
+  session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
+    desktopCapturer
+      .getSources({ types: ['screen'] })
+      .then((sources) => {
+        if (sources.length === 0) {
+          callback({});
+          return;
+        }
+        callback({ video: sources[0], audio: 'loopback' });
+      })
+      .catch(() => {
+        callback({});
+      });
   });
 
   const allowedMediaDirs = new Set();

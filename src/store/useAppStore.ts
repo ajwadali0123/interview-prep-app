@@ -7,6 +7,7 @@ interface AppState {
   audioInputId: string;
   videoInputId: string;
   noiseSuppressionEnabled: boolean;
+  recordSystemAudio: boolean;
   storageDirectoryPath: string | null;
   webDirectoryHandle: FileSystemDirectoryHandle | null;
   defaultRecordingsSeeded: boolean;
@@ -27,6 +28,7 @@ interface AppState {
   setAudioInputId: (id: string) => void;
   setVideoInputId: (id: string) => void;
   setNoiseSuppressionEnabled: (enabled: boolean) => void;
+  setRecordSystemAudio: (enabled: boolean) => void;
   setStorageDirectoryPath: (path: string | null) => void;
   setWebDirectoryHandle: (handle: FileSystemDirectoryHandle | null) => void;
   setDefaultRecordingsSeeded: (seeded: boolean) => void;
@@ -55,6 +57,7 @@ export const useAppStore = create<AppState>()(
       audioInputId: 'default',
       videoInputId: 'default',
       noiseSuppressionEnabled: false,
+      recordSystemAudio: false,
       storageDirectoryPath: null,
       webDirectoryHandle: null,
       defaultRecordingsSeeded: false,
@@ -71,6 +74,7 @@ export const useAppStore = create<AppState>()(
       setAudioInputId: (audioInputId) => set({ audioInputId }),
       setVideoInputId: (videoInputId) => set({ videoInputId }),
       setNoiseSuppressionEnabled: (noiseSuppressionEnabled) => set({ noiseSuppressionEnabled }),
+      setRecordSystemAudio: (recordSystemAudio) => set({ recordSystemAudio }),
       setStorageDirectoryPath: (storageDirectoryPath) => set({ storageDirectoryPath }),
       setWebDirectoryHandle: (webDirectoryHandle) => set({ webDirectoryHandle }),
       setDefaultRecordingsSeeded: (defaultRecordingsSeeded) => set({ defaultRecordingsSeeded }),
@@ -129,6 +133,7 @@ export const useAppStore = create<AppState>()(
         audioInputId: state.audioInputId,
         videoInputId: state.videoInputId,
         noiseSuppressionEnabled: state.noiseSuppressionEnabled,
+        recordSystemAudio: state.recordSystemAudio,
         storageDirectoryPath: state.storageDirectoryPath,
         defaultRecordingsSeeded: state.defaultRecordingsSeeded,
         seededDefaultIds: state.seededDefaultIds,

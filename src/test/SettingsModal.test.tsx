@@ -59,6 +59,11 @@ describe('SettingsModal', () => {
     fireEvent.click(toggle);
     expect(useAppStore.getState().noiseSuppressionEnabled).toBe(true);
 
+    const sysAudioToggle = screen.getByRole('switch', { name: /Record Computer Audio/i });
+    expect(sysAudioToggle).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(sysAudioToggle);
+    expect(useAppStore.getState().recordSystemAudio).toBe(true);
+
     fireEvent.click(screen.getByRole('button', { name: /Choose Folder/i }));
     expect(await screen.findByText('Copy Default Recordings?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /No, Just Switch/i }));
