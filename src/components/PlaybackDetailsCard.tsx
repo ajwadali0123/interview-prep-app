@@ -11,12 +11,17 @@ import {
   Star,
   StickyNote,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { resolveMediaBlob } from '../lib/mediaSource';
 import { transcribeBlobOffline } from '../lib/offlineTranscriber';
 import { cn, formatDate, formatDuration } from '../lib/utils';
 import { MediaPlayer } from './MediaPlayer';
 import { Button } from './ui/Button';
+import { Dialog, DialogContent } from './ui/Dialog';
+
+type PendingUnsavedNotesAction =
+  | { kind: 'close-fullscreen'; itemId: string; draftNotes: string }
+  | { kind: 'switch-item'; itemId: string; draftNotes: string };
 
 export interface PlaybackItem {
   id: string;
@@ -56,6 +61,9 @@ export function PlaybackDetailsCard({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [draftNotes, setDraftNotes] = useState('');
+  const [pendingUnsavedNotes, setPendingUnsavedNotes] =
+    useState<PendingUnsavedNotesAction | null>(null);
+  const [isSavingPendingNotes, setIsSavingPendingNotes] = useState(false);
   const [isEditingTranscript, setIsEditingTranscript] = useState(false);
   const [draftTranscript, setDraftTranscript] = useState('');
   const [copiedTranscript, setCopiedTranscript] = useState(false);
@@ -63,7 +71,30 @@ export function PlaybackDetailsCard({
   const [transcribeStatus, setTranscribeStatus] = useState<string | null>(null);
   const [transcribeError, setTranscribeError] = useState<string | null>(null);
 
+  const notesEditRef = useRef<{
+    itemId: string;
+    savedNotes: string;
+    draftNotes: string;
+    isEditing: boolean;
+  } | null>(null);
+
+  const hasUnsavedNotes = Boolean(item && isEditingNotes && draftNotes !== (item.notes ?? ''));
+
   useEffect(() => {
+    const prev = notesEditRef.current;
+    if (
+      prev &&
+      prev.itemId !== item?.id &&
+      prev.isEditing &&
+      prev.draftNotes !== prev.savedNotes
+    ) {
+      setPendingUnsavedNotes({
+        kind: 'switch-item',
+        itemId: prev.itemId,
+        draftNotes: prev.draftNotes,
+      });
+    }
+
     setIsEditingNotes(false);
     setDraftNotes(item?.notes ?? '');
     setIsEditingTranscript(false);
@@ -71,15 +102,141 @@ export function PlaybackDetailsCard({
     setCopiedTranscript(false);
     setTranscribeStatus(null);
     setTranscribeError(null);
-  }, [item?.id, item?.notes, item?.transcript]);
+  }, [item?.id]);
+
+  useEffect(() => {
+    if (!isEditingNotes) {
+      setDraftNotes(item?.notes ?? '');
+    }
+  }, [item?.notes, isEditingNotes]);
+
+  useEffect(() => {
+    if (!isEditingTranscript) {
+      setDraftTranscript(item?.transcript ?? '');
+    }
+  }, [item?.transcript, isEditingTranscript]);
+
+  useEffect(() => {
+    notesEditRef.current = item
+      ? {
+          itemId: item.id,
+          savedNotes: item.notes ?? '',
+          draftNotes,
+          isEditing: isEditingNotes,
+        }
+      : null;
+  }, [item, draftNotes, isEditingNotes]);
+
+  useEffect(() => {
+    if (!hasUnsavedNotes) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsavedNotes]);
+
+  const handleFullscreenOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && hasUnsavedNotes && item) {
+      setPendingUnsavedNotes({
+        kind: 'close-fullscreen',
+        itemId: item.id,
+        draftNotes,
+      });
+      return;
+    }
+    setIsFullscreen(nextOpen);
+  };
+
+  const handleSavePendingNotes = async () => {
+    if (!pendingUnsavedNotes || !onSaveNotes) {
+      setPendingUnsavedNotes(null);
+      return;
+    }
+    setIsSavingPendingNotes(true);
+    try {
+      await onSaveNotes(pendingUnsavedNotes.itemId, pendingUnsavedNotes.draftNotes);
+      if (pendingUnsavedNotes.kind === 'close-fullscreen') {
+        setIsEditingNotes(false);
+        setIsFullscreen(false);
+      }
+      setPendingUnsavedNotes(null);
+    } finally {
+      setIsSavingPendingNotes(false);
+    }
+  };
+
+  const handleDiscardPendingNotes = () => {
+    if (pendingUnsavedNotes?.kind === 'close-fullscreen') {
+      setDraftNotes(item?.notes ?? '');
+      setIsEditingNotes(false);
+      setIsFullscreen(false);
+    }
+    setPendingUnsavedNotes(null);
+  };
+
+  const unsavedNotesDialog = (
+    <Dialog
+      open={pendingUnsavedNotes !== null}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !isSavingPendingNotes) {
+          if (pendingUnsavedNotes?.kind === 'switch-item') {
+            handleDiscardPendingNotes();
+          } else {
+            setPendingUnsavedNotes(null);
+          }
+        }
+      }}
+    >
+      <DialogContent
+        title="Save Unsaved Notes?"
+        description="You closed notes without saving or cancelling. Would you like to save your unsaved notes?"
+        className="max-w-md z-[60]"
+      >
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {pendingUnsavedNotes?.kind === 'close-fullscreen' && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={isSavingPendingNotes}
+              onClick={() => setPendingUnsavedNotes(null)}
+            >
+              Keep Editing
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={isSavingPendingNotes}
+            onClick={handleDiscardPendingNotes}
+          >
+            Discard
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={isSavingPendingNotes}
+            onClick={() => void handleSavePendingNotes()}
+          >
+            <Check className="h-3.5 w-3.5" />
+            {isSavingPendingNotes ? 'Saving...' : 'Save Notes'}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
 
   if (!item) {
     return (
-      <div className="flex h-full min-h-[280px] flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/20 p-8 text-center">
-        <PlayCircle className="h-10 w-10 text-zinc-600" />
-        <p className="mt-3 text-sm font-medium text-zinc-300">{emptyTitle}</p>
-        <p className="mt-1 max-w-xs text-xs text-zinc-500">{emptySubtitle}</p>
-      </div>
+      <>
+        <div className="flex h-full min-h-[280px] flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/20 p-8 text-center">
+          <PlayCircle className="h-10 w-10 text-zinc-600" />
+          <p className="mt-3 text-sm font-medium text-zinc-300">{emptyTitle}</p>
+          <p className="mt-1 max-w-xs text-xs text-zinc-500">{emptySubtitle}</p>
+        </div>
+        {unsavedNotesDialog}
+      </>
     );
   }
 
@@ -320,7 +477,7 @@ export function PlaybackDetailsCard({
         <Button
           variant="outline"
           size="sm"
-          onClick={() => setIsFullscreen(!expanded)}
+          onClick={() => handleFullscreenOpenChange(!expanded)}
           aria-label={expanded ? 'Exit full screen' : 'Full screen playback'}
         >
           {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
@@ -365,7 +522,7 @@ export function PlaybackDetailsCard({
       </div>
 
       {/* Full Screen Playback Overlay: Video + Notes underneath (left), Transcript to the side (right) */}
-      <DialogPrimitive.Root open={isFullscreen} onOpenChange={setIsFullscreen}>
+      <DialogPrimitive.Root open={isFullscreen} onOpenChange={handleFullscreenOpenChange}>
         <DialogPrimitive.Portal>
           <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md" />
           <DialogPrimitive.Content
@@ -405,6 +562,8 @@ export function PlaybackDetailsCard({
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
+
+      {unsavedNotesDialog}
     </>
   );
 }

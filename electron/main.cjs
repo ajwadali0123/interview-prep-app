@@ -125,7 +125,15 @@ function downloadFile(url, destPath) {
 function pickPlatformAsset(assets) {
   if (!Array.isArray(assets)) return null;
   if (process.platform === 'win32') {
-    return assets.find((a) => typeof a.name === 'string' && a.name.toLowerCase().endsWith('.exe')) || null;
+    const exeAssets = assets.filter(
+      (a) => typeof a.name === 'string' && a.name.toLowerCase().endsWith('.exe'),
+    );
+    if (exeAssets.length === 0) return null;
+    const isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_FILE);
+    if (isPortable) {
+      return exeAssets.find((a) => !a.name.toLowerCase().includes('setup')) || exeAssets[0];
+    }
+    return exeAssets.find((a) => a.name.toLowerCase().includes('setup')) || exeAssets[0];
   }
   if (process.platform === 'linux') {
     return (
@@ -535,8 +543,20 @@ if (!gotSingleInstanceLock) {
     await downloadFile(assetUrl, tempPath);
 
     if (process.platform === 'win32') {
-      const currentExe = process.env.PORTABLE_EXECUTABLE_FILE || app.getPath('exe');
-      const cmd = `timeout /t 2 /nobreak >nul & move /y "${tempPath.replace(/"/g, '""')}" "${currentExe.replace(/"/g, '""')}" & start "" "${currentExe.replace(/"/g, '""')}"`;
+      if (process.env.PORTABLE_EXECUTABLE_FILE) {
+        const currentExe = process.env.PORTABLE_EXECUTABLE_FILE;
+        const cmd = `timeout /t 2 /nobreak >nul & move /y "${tempPath.replace(/"/g, '""')}" "${currentExe.replace(/"/g, '""')}" & start "" "${currentExe.replace(/"/g, '""')}"`;
+        const child = spawn('cmd.exe', ['/c', cmd], {
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true,
+        });
+        child.unref();
+        setTimeout(() => app.exit(0), 150);
+        return { started: true };
+      }
+
+      const cmd = `timeout /t 1 /nobreak >nul & start "" "${tempPath.replace(/"/g, '""')}"`;
       const child = spawn('cmd.exe', ['/c', cmd], {
         detached: true,
         stdio: 'ignore',

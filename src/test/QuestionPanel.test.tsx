@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { QuestionPanel } from '../components/QuestionPanel';
 import * as offlineTranscriber from '../lib/offlineTranscriber';
@@ -134,5 +134,93 @@ describe('QuestionPanel', () => {
     expect(screen.getByRole('dialog', { name: 'Response Playback' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }));
     expect(screen.queryByRole('dialog', { name: 'Response Playback' })).not.toBeInTheDocument();
+  });
+
+  it('prompts to save unsaved notes when closing fullscreen or switching responses without Cancel', async () => {
+    const onSaveNotes = vi.fn().mockResolvedValue(undefined);
+    const secondResponse: InterviewResponse = {
+      ...sampleResponse,
+      id: 'r-2',
+      label: 'Second Take',
+      createdAt: 3000,
+    };
+
+    const { rerender } = render(
+      <QuestionPanel
+        question={sampleQuestion}
+        responses={[sampleResponse, secondResponse]}
+        selectedResponseId="r-1"
+        checkedResponseIds={[]}
+        onRenameQuestion={vi.fn()}
+        onExportQuestion={vi.fn()}
+        onDeleteQuestion={vi.fn()}
+        onCreateResponse={vi.fn()}
+        onSelectResponse={vi.fn()}
+        onSaveNotes={onSaveNotes}
+        onSaveTranscript={vi.fn()}
+        onToggleStar={vi.fn()}
+        onToggleCheck={vi.fn()}
+        onSelectAllUnstarred={vi.fn()}
+        onClearSelection={vi.fn()}
+        onDeleteSelected={vi.fn()}
+      />,
+    );
+
+    // 1. Closing fullscreen with unsaved notes prompts to save
+    fireEvent.click(screen.getByRole('button', { name: 'Full screen playback' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    const fsDialog = screen.getByRole('dialog', { name: 'Response Playback' });
+    const fsNotes = within(fsDialog).getByPlaceholderText(/Write feedback, pacing notes/i);
+    fireEvent.change(fsNotes, { target: { value: 'Unsaved fullscreen note' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }));
+
+    expect(screen.getByText('Save Unsaved Notes?')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: /Save Notes/i }).at(-1)!);
+
+    await waitFor(() => {
+      expect(onSaveNotes).toHaveBeenCalledWith('r-1', 'Unsaved fullscreen note');
+    });
+
+    // 2. Switching responses with unsaved notes prompts to save for the previous response
+    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    fireEvent.change(screen.getByPlaceholderText(/Write feedback, pacing notes/i), {
+      target: { value: 'Unsaved note before switch' },
+    });
+
+    rerender(
+      <QuestionPanel
+        question={sampleQuestion}
+        responses={[sampleResponse, secondResponse]}
+        selectedResponseId="r-2"
+        checkedResponseIds={[]}
+        onRenameQuestion={vi.fn()}
+        onExportQuestion={vi.fn()}
+        onDeleteQuestion={vi.fn()}
+        onCreateResponse={vi.fn()}
+        onSelectResponse={vi.fn()}
+        onSaveNotes={onSaveNotes}
+        onSaveTranscript={vi.fn()}
+        onToggleStar={vi.fn()}
+        onToggleCheck={vi.fn()}
+        onSelectAllUnstarred={vi.fn()}
+        onClearSelection={vi.fn()}
+        onDeleteSelected={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Save Unsaved Notes?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Save Notes/i }));
+
+    await waitFor(() => {
+      expect(onSaveNotes).toHaveBeenCalledWith('r-1', 'Unsaved note before switch');
+    });
+
+    // 3. Explicit Cancel discards without prompting
+    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    fireEvent.change(screen.getByPlaceholderText(/Write feedback, pacing notes/i), {
+      target: { value: 'Cancelled note' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Save Unsaved Notes?')).not.toBeInTheDocument();
   });
 });

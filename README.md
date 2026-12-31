@@ -4,6 +4,32 @@ A cross-platform (Linux & Windows) dark-themed interview preparation desktop and
 
 ---
 
+## Installation (Desktop App)
+
+Download the latest release from the [GitHub Releases](https://github.com/ajwadali0123/interview-prep-app/releases) page:
+
+### Windows (Recommended: Installer)
+1. Download **`InterviewPrep Studio Setup <version>.exe`** (fastest startup—extracts files once).
+   - *Alternative:* Download **`InterviewPrep Studio <version>.exe`** if you prefer a single-file portable executable that requires no installation (note: portable builds decompress to `%TEMP%` on every launch, so startup is slower).
+2. Double-click the downloaded `.exe`.
+   - If **Windows SmartScreen** appears ("Windows protected your PC") because the app is unsigned, click **More info** -> **Run anyway**.
+3. Once installed, launch **InterviewPrep Studio** from your Start Menu or Desktop shortcut.
+4. *(Optional)* Open **Settings** (gear icon) -> **Recordings Directory** -> **Choose Folder** to store your recordings in a local folder instead of app storage.
+
+### Linux
+1. Download **`InterviewPrep Studio-<version>.AppImage`**.
+2. Make it executable and run it:
+   ```bash
+   chmod +x InterviewPrep\ Studio-*.AppImage
+   ./InterviewPrep\ Studio-*.AppImage
+   ```
+
+### macOS
+1. If a macOS release is attached (`.dmg` or `.zip`), open the `.dmg` and drag **InterviewPrep Studio** into **Applications** (or unzip the `.zip`).
+2. On first launch, if macOS Gatekeeper blocks the unsigned app, right-click **InterviewPrep Studio** -> **Open** -> **Open**.
+
+---
+
 ## System Architecture
 
 ```mermaid
