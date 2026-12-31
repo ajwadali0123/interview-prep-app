@@ -666,3 +666,96 @@ export async function deleteDirectoryMockInterviews(
   await deleteMedia(target, filesToDelete);
   return nextIndex;
 }
+
+export async function exportAllLibraryToTarget(
+  destTarget: DirectoryTarget,
+  source: {
+    electronSourceDir?: string;
+    questions: Question[];
+    responses: InterviewResponse[];
+    mockInterviews: MockInterview[];
+  },
+): Promise<{
+  questionCount: number;
+  responseCount: number;
+  mockInterviewCount: number;
+}> {
+  if (
+    destTarget.kind === 'electron' &&
+    source.electronSourceDir &&
+    window.electronFS?.exportDirectory
+  ) {
+    await window.electronFS.exportDirectory(source.electronSourceDir, destTarget.path);
+    return {
+      questionCount: source.questions.length,
+      responseCount: source.responses.length,
+      mockInterviewCount: source.mockInterviews.length,
+    };
+  }
+
+  const questionMeta: StoredQuestionMeta[] = [];
+  for (const q of source.questions) {
+    const fileName = `q_${q.id}.${extensionFromMime(q.mimeType)}`;
+    await saveMedia(destTarget, fileName, q);
+    questionMeta.push({
+      id: q.id,
+      title: q.title,
+      hasVideo: q.hasVideo,
+      mimeType: q.mimeType,
+      durationMs: q.durationMs,
+      createdAt: q.createdAt,
+      fileName,
+    });
+  }
+
+  const responseMeta: StoredResponseMeta[] = [];
+  for (const r of source.responses) {
+    const fileName = `r_${r.id}.${extensionFromMime(r.mimeType)}`;
+    await saveMedia(destTarget, fileName, r);
+    responseMeta.push({
+      id: r.id,
+      questionId: r.questionId,
+      label: r.label,
+      notes: r.notes,
+      transcript: r.transcript,
+      hasVideo: r.hasVideo,
+      mimeType: r.mimeType,
+      durationMs: r.durationMs,
+      starred: r.starred,
+      createdAt: r.createdAt,
+      fileName,
+    });
+  }
+
+  const mockMeta: StoredMockInterviewMeta[] = [];
+  for (const m of source.mockInterviews) {
+    const fileName = `mi_${m.id}.${extensionFromMime(m.mimeType)}`;
+    await saveMedia(destTarget, fileName, m);
+    mockMeta.push({
+      id: m.id,
+      label: m.label,
+      questionIds: m.questionIds,
+      questionTitles: m.questionTitles,
+      notes: m.notes,
+      transcript: m.transcript,
+      hasVideo: m.hasVideo,
+      mimeType: m.mimeType,
+      durationMs: m.durationMs,
+      starred: m.starred,
+      createdAt: m.createdAt,
+      fileName,
+    });
+  }
+
+  await saveIndex(destTarget, {
+    questions: questionMeta,
+    responses: responseMeta,
+    mockInterviews: mockMeta,
+  });
+
+  return {
+    questionCount: questionMeta.length,
+    responseCount: responseMeta.length,
+    mockInterviewCount: mockMeta.length,
+  };
+}

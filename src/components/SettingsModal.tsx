@@ -1,6 +1,7 @@
 import {
   AudioWaveform,
   Camera,
+  Download,
   DownloadCloud,
   FolderOpen,
   Mic,
@@ -14,10 +15,16 @@ import { useMediaDevices } from '../hooks/useMediaDevices';
 import { loadDefaultRecordings } from '../lib/defaultRecordings';
 import {
   copyDefaultRecordingsToDirectory,
+  exportAllLibraryToTarget,
   isLocalDirectorySupported,
+  loadDirectoryLibrary,
   pickLocalDirectory,
   type DirectoryTarget,
 } from '../lib/directoryStorage';
+import {
+  serializeFullLibraryBackup,
+  triggerBundleDownload,
+} from '../lib/questionArchive';
 import { useAppStore } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Dialog, DialogContent } from './ui/Dialog';
@@ -45,6 +52,8 @@ export function SettingsModal() {
   const [isUninstalling, setIsUninstalling] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [isExportingAll, setIsExportingAll] = useState(false);
+  const [exportMessage, setExportMessage] = useState<string | null>(null);
 
   const directorySupported = isLocalDirectorySupported();
   const activeDirectoryLabel = storageDirectoryPath || webDirectoryHandle?.name || null;
@@ -89,6 +98,65 @@ export function SettingsModal() {
   const handleResetDirectory = () => {
     setStorageDirectoryPath(null);
     setWebDirectoryHandle(null);
+  };
+
+  const handleExportAll = async () => {
+    setExportMessage(null);
+    setIsExportingAll(true);
+    try {
+      const electronSourceDir =
+        typeof window !== 'undefined' && window.electronFS && storageDirectoryPath
+          ? storageDirectoryPath
+          : undefined;
+
+      let questions;
+      let responses;
+      let mockInterviews;
+      if (electronSourceDir) {
+        const loaded = await loadDirectoryLibrary({ kind: 'electron', path: electronSourceDir });
+        questions = loaded.questions;
+        responses = loaded.responses;
+        mockInterviews = loaded.mockInterviews;
+      } else if (webDirectoryHandle) {
+        const loaded = await loadDirectoryLibrary({ kind: 'web', handle: webDirectoryHandle });
+        questions = loaded.questions;
+        responses = loaded.responses;
+        mockInterviews = loaded.mockInterviews;
+      } else {
+        questions = await db.questions.orderBy('createdAt').toArray();
+        responses = await db.responses.toArray();
+        mockInterviews = await db.mockInterviews.toArray();
+      }
+
+      if (directorySupported) {
+        const destTarget = await pickLocalDirectory();
+        if (!destTarget) {
+          return;
+        }
+        const counts = await exportAllLibraryToTarget(destTarget, {
+          electronSourceDir,
+          questions,
+          responses,
+          mockInterviews,
+        });
+        const destName = destTarget.kind === 'electron' ? destTarget.path : destTarget.handle.name;
+        setExportMessage(
+          `Exported ${counts.questionCount} questions, ${counts.responseCount} responses, and ${counts.mockInterviewCount} mock interviews to ${destName}.`,
+        );
+        return;
+      }
+
+      const backup = await serializeFullLibraryBackup(questions, responses, mockInterviews);
+      const stamp = new Date().toISOString().slice(0, 10);
+      triggerBundleDownload(`interview-prep-export-${stamp}.json`, backup);
+      setExportMessage(
+        `Downloaded backup with ${questions.length} questions, ${responses.length} responses, and ${mockInterviews.length} mock interviews.`,
+      );
+    } catch (err) {
+      setExportMessage(err instanceof Error ? err.message : 'Failed to export library.');
+    } finally {
+      setIsExportingAll(false);
+    }
   };
 
   const handleConfirmUninstall = async () => {
@@ -271,12 +339,38 @@ export function SettingsModal() {
                   Use Default
                 </Button>
               )}
-              {!directorySupported && (
+            {!directorySupported && (
                 <span className="text-[11px] text-zinc-500">
                   Requires Electron desktop app or Chromium File System Access API.
                 </span>
               )}
             </div>
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3.5 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <Download className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
+                <div>
+                  <p className="text-sm font-medium text-zinc-200">Export All Data</p>
+                  <p className="text-xs text-zinc-500">
+                    Export all questions, responses, mock interviews, notes, and transcripts.
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isExportingAll}
+                onClick={() => void handleExportAll()}
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>{isExportingAll ? 'Exporting...' : 'Export All'}</span>
+              </Button>
+            </div>
+            {exportMessage && (
+              <p className="pl-6 text-xs text-indigo-300">{exportMessage}</p>
+            )}
           </div>
 
           <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-950/60 px-3.5 py-3">

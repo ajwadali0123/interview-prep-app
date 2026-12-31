@@ -413,6 +413,37 @@ if (!gotSingleInstanceLock) {
     }
   });
 
+  ipcMain.handle('fs:exportDirectory', async (_event, sourceDir, destDir) => {
+    const resolvedSource = path.resolve(sourceDir);
+    const resolvedDest = path.resolve(destDir);
+    if (resolvedSource === resolvedDest) {
+      throw new Error('Destination folder must be different from the active recordings folder.');
+    }
+
+    await fs.mkdir(resolvedDest, { recursive: true });
+    const index = await readLibraryIndexFromDir(resolvedSource);
+    await fs.writeFile(path.join(resolvedDest, 'library.json'), JSON.stringify(index, null, 2), 'utf-8');
+
+    const srcMediaDir = path.join(resolvedSource, 'media');
+    const destMediaDir = path.join(resolvedDest, 'media');
+    let filesCopied = 0;
+    try {
+      const entries = await fs.readdir(srcMediaDir);
+      await fs.mkdir(destMediaDir, { recursive: true });
+      for (const entry of entries) {
+        const safeName = path.basename(entry);
+        await fs.copyFile(path.join(srcMediaDir, safeName), path.join(destMediaDir, safeName));
+        filesCopied += 1;
+      }
+    } catch (err) {
+      if (!err || err.code !== 'ENOENT') {
+        throw err;
+      }
+    }
+
+    return { filesCopied };
+  });
+
   ipcMain.handle('app:uninstall', async () => {
     const userDataDir = app.getPath('userData');
     let executableTarget = null;

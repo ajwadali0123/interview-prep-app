@@ -1,4 +1,4 @@
-import type { InterviewResponse, Question } from '../types';
+import type { InterviewResponse, MockInterview, Question } from '../types';
 import { resolveMediaBlob } from './mediaSource';
 
 export interface ExportedQuestionBundle {
@@ -128,7 +128,7 @@ export function parseQuestionBundle(jsonText: string): {
   return { question, responses };
 }
 
-export function triggerBundleDownload(filename: string, bundle: ExportedQuestionBundle): void {
+export function triggerBundleDownload(filename: string, bundle: unknown): void {
   const json = JSON.stringify(bundle, null, 2);
   const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -139,4 +139,57 @@ export function triggerBundleDownload(filename: string, bundle: ExportedQuestion
   anchor.click();
   document.body.removeChild(anchor);
   URL.revokeObjectURL(url);
+}
+
+export async function serializeFullLibraryBackup(
+  questions: Question[],
+  responses: InterviewResponse[],
+  mockInterviews: MockInterview[],
+) {
+  return {
+    version: 1,
+    exportedAt: Date.now(),
+    questions: await Promise.all(
+      questions.map(async (q) => ({
+        id: q.id,
+        title: q.title,
+        hasVideo: q.hasVideo,
+        mimeType: q.mimeType,
+        durationMs: q.durationMs,
+        createdAt: q.createdAt,
+        mediaBase64: await blobToBase64(await resolveMediaBlob(q)),
+      })),
+    ),
+    responses: await Promise.all(
+      responses.map(async (r) => ({
+        id: r.id,
+        questionId: r.questionId,
+        label: r.label,
+        notes: r.notes,
+        transcript: r.transcript,
+        hasVideo: r.hasVideo,
+        mimeType: r.mimeType,
+        durationMs: r.durationMs,
+        starred: r.starred,
+        createdAt: r.createdAt,
+        mediaBase64: await blobToBase64(await resolveMediaBlob(r)),
+      })),
+    ),
+    mockInterviews: await Promise.all(
+      mockInterviews.map(async (m) => ({
+        id: m.id,
+        label: m.label,
+        questionIds: m.questionIds,
+        questionTitles: m.questionTitles,
+        notes: m.notes,
+        transcript: m.transcript,
+        hasVideo: m.hasVideo,
+        mimeType: m.mimeType,
+        durationMs: m.durationMs,
+        starred: m.starred,
+        createdAt: m.createdAt,
+        mediaBase64: await blobToBase64(await resolveMediaBlob(m)),
+      })),
+    ),
+  };
 }

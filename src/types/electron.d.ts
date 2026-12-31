@@ -58,6 +58,7 @@ export interface ElectronFSBridge {
   saveLibraryIndex: (dirPath: string, indexData: LibraryIndex) => Promise<void>;
   saveMediaFile: (dirPath: string, fileName: string, bytes: Uint8Array) => Promise<void>;
   deleteMediaFiles: (dirPath: string, fileNames: string[]) => Promise<void>;
+  exportDirectory?: (sourceDir: string, destDir: string) => Promise<{ filesCopied: number }>;
 }
 
 export interface AppUpdateInfo {

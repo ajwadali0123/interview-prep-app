@@ -20,4 +20,6 @@ contextBridge.exposeInMainWorld('electronFS', {
     ipcRenderer.invoke('fs:saveMediaFile', dirPath, fileName, bytes),
   deleteMediaFiles: (dirPath, fileNames) =>
     ipcRenderer.invoke('fs:deleteMediaFiles', dirPath, fileNames),
+  exportDirectory: (sourceDir, destDir) =>
+    ipcRenderer.invoke('fs:exportDirectory', sourceDir, destDir),
 });

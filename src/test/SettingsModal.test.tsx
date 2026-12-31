@@ -109,4 +109,62 @@ describe('SettingsModal', () => {
       expect(screen.getByText(/Updating to v1.3.0 and restarting/i)).toBeInTheDocument();
     });
   });
+
+  it('exports all questions, responses, and mock interviews from the active folder', async () => {
+    useAppStore.setState({ storageDirectoryPath: '/home/user/SourceRecordings' });
+    const exportDirectory = vi.fn().mockResolvedValue({ filesCopied: 3 });
+
+    window.electronFS = {
+      pickDirectory: vi.fn().mockResolvedValue('/home/user/ExportedBackup'),
+      loadLibrary: vi.fn(),
+      loadLibraryIndex: vi.fn().mockResolvedValue({
+        questions: [
+          {
+            id: 'q1',
+            title: 'Why Optometry',
+            hasVideo: false,
+            mimeType: 'audio/webm',
+            durationMs: 3000,
+            createdAt: 100,
+            fileName: 'q_q1.webm',
+          },
+        ],
+        responses: [
+          {
+            id: 'r1',
+            questionId: 'q1',
+            notes: 'Great pacing',
+            transcript: 'My transcript',
+            hasVideo: true,
+            mimeType: 'video/webm',
+            durationMs: 5000,
+            starred: true,
+            createdAt: 200,
+            fileName: 'r_r1.webm',
+          },
+        ],
+        mockInterviews: [],
+      }),
+      readMediaFile: vi.fn(),
+      loadDefaultLibrary: vi.fn(),
+      saveLibraryIndex: vi.fn(),
+      saveMediaFile: vi.fn(),
+      deleteMediaFiles: vi.fn(),
+      exportDirectory,
+    };
+
+    render(<SettingsModal />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Export All/i }));
+
+    await waitFor(() => {
+      expect(exportDirectory).toHaveBeenCalledWith(
+        '/home/user/SourceRecordings',
+        '/home/user/ExportedBackup',
+      );
+      expect(
+        screen.getByText(/Exported 1 questions, 1 responses, and 0 mock interviews/i),
+      ).toBeInTheDocument();
+    });
+  });
 });
