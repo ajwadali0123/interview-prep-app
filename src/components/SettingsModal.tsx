@@ -162,9 +162,10 @@ export function SettingsModal() {
   const handleConfirmUninstall = async () => {
     setIsUninstalling(true);
     try {
-      await db.transaction('rw', db.questions, db.responses, async () => {
+      await db.transaction('rw', db.questions, db.responses, db.mockInterviews, async () => {
         await db.responses.clear();
         await db.questions.clear();
+        await db.mockInterviews.clear();
       });
       localStorage.clear();
       setStorageDirectoryPath(null);

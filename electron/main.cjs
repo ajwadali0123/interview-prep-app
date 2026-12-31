@@ -264,6 +264,9 @@ if (!gotSingleInstanceLock) {
         return new Response('Forbidden', { status: 403 });
       }
       const safeFile = path.basename(fileParam);
+      if (!safeFile || safeFile === '.' || safeFile === '..') {
+        return new Response('Invalid media file', { status: 400 });
+      }
       const targetPath = path.join(resolvedDir, 'media', safeFile);
       return net.fetch(pathToFileURL(targetPath).href, { headers: request.headers });
     } catch {
@@ -396,7 +399,9 @@ if (!gotSingleInstanceLock) {
     allowedMediaDirs.add(path.resolve(dirPath));
     await fs.mkdir(dirPath, { recursive: true });
     const indexPath = path.join(dirPath, 'library.json');
-    await fs.writeFile(indexPath, JSON.stringify(indexData, null, 2), 'utf-8');
+    const tmpPath = `${indexPath}.tmp`;
+    await fs.writeFile(tmpPath, JSON.stringify(indexData, null, 2), 'utf-8');
+    await fs.rename(tmpPath, indexPath);
   });
 
   ipcMain.handle('fs:saveMediaFile', async (_event, dirPath, fileName, bytes) => {
@@ -479,10 +484,24 @@ if (!gotSingleInstanceLock) {
 
     if (process.platform === 'win32') {
       const escapedUserData = userDataDir.replace(/"/g, '""');
-      const deleteExeCmd = executableTarget
-        ? `del /f /q "${executableTarget.replace(/"/g, '""')}" & `
-        : '';
-      const cmd = `timeout /t 2 /nobreak >nul & ${deleteExeCmd}rmdir /s /q "${escapedUserData}"`;
+      let uninstallExeCmd = '';
+      if (app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE) {
+        const nsisUninstaller = path.join(
+          path.dirname(app.getPath('exe')),
+          'Uninstall InterviewPrep Studio.exe',
+        );
+        try {
+          await fs.access(nsisUninstaller);
+          uninstallExeCmd = `start "" "${nsisUninstaller.replace(/"/g, '""')}" /S & `;
+        } catch {
+          if (executableTarget) {
+            uninstallExeCmd = `del /f /q "${executableTarget.replace(/"/g, '""')}" & `;
+          }
+        }
+      } else if (executableTarget) {
+        uninstallExeCmd = `del /f /q "${executableTarget.replace(/"/g, '""')}" & `;
+      }
+      const cmd = `timeout /t 2 /nobreak >nul & ${uninstallExeCmd}rmdir /s /q "${escapedUserData}"`;
       const child = spawn('cmd.exe', ['/c', cmd], {
         detached: true,
         stdio: 'ignore',

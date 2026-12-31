@@ -411,6 +411,7 @@ export async function deleteDirectoryQuestion(
   ];
 
   const nextIndex: LibraryIndex = {
+    ...index,
     questions: index.questions.filter((q) => q.id !== id),
     responses: index.responses.filter((r) => r.questionId !== id),
   };
