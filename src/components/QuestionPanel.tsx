@@ -154,6 +154,7 @@ export function QuestionPanel({
         <div className="mt-4">
           <MediaPlayer
             blob={question.mediaBlob}
+            src={question.mediaUrl}
             hasVideo={question.hasVideo}
             durationMs={question.durationMs}
             title={`Question Prompt: ${question.title}`}

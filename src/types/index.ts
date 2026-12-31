@@ -4,7 +4,9 @@ export interface Question {
   id: string;
   title: string;
   hasVideo: boolean;
-  mediaBlob: Blob;
+  mediaBlob?: Blob;
+  mediaUrl?: string;
+  loadMediaBlob?: () => Promise<Blob>;
   mimeType: string;
   durationMs: number;
   createdAt: number;
@@ -17,7 +19,9 @@ export interface InterviewResponse {
   notes?: string;
   transcript?: string;
   hasVideo: boolean;
-  mediaBlob: Blob;
+  mediaBlob?: Blob;
+  mediaUrl?: string;
+  loadMediaBlob?: () => Promise<Blob>;
   mimeType: string;
   durationMs: number;
   starred: boolean;
@@ -32,7 +36,9 @@ export interface MockInterview {
   notes?: string;
   transcript?: string;
   hasVideo: boolean;
-  mediaBlob: Blob;
+  mediaBlob?: Blob;
+  mediaUrl?: string;
+  loadMediaBlob?: () => Promise<Blob>;
   mimeType: string;
   durationMs: number;
   starred: boolean;

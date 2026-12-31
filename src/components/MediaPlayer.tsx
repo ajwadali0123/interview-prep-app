@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { cn, formatDuration } from '../lib/utils';
 
 interface MediaPlayerProps {
-  blob: Blob;
+  blob?: Blob;
+  src?: string;
   hasVideo: boolean;
   durationMs?: number;
   title?: string;
@@ -34,6 +35,7 @@ function fixWebmInfinityDuration(mediaEl: HTMLMediaElement): void {
 
 export function MediaPlayer({
   blob,
+  src,
   hasVideo,
   durationMs,
   title,
@@ -41,15 +43,23 @@ export function MediaPlayer({
   expanded = false,
   className,
 }: MediaPlayerProps) {
-  const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [objectUrl, setObjectUrl] = useState<string | null>(src ?? null);
 
   useEffect(() => {
+    if (src) {
+      setObjectUrl(src);
+      return;
+    }
+    if (!blob) {
+      setObjectUrl(null);
+      return;
+    }
     const url = URL.createObjectURL(blob);
     setObjectUrl(url);
     return () => {
       URL.revokeObjectURL(url);
     };
-  }, [blob]);
+  }, [blob, src]);
 
   const handleLoadedMetadata = useCallback((e: React.SyntheticEvent<HTMLMediaElement>) => {
     fixWebmInfinityDuration(e.currentTarget);

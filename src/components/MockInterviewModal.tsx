@@ -99,8 +99,12 @@ export function MockInterviewModal({
       setCurrentIndex(index);
       stopPromptPlayback();
 
-      const url = URL.createObjectURL(target.mediaBlob);
-      promptUrlRef.current = url;
+      let url = target.mediaUrl ?? null;
+      if (!url && target.mediaBlob) {
+        url = URL.createObjectURL(target.mediaBlob);
+        promptUrlRef.current = url;
+      }
+      if (!url) return;
 
       if (!promptAudioRef.current) {
         promptAudioRef.current = new Audio();

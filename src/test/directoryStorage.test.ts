@@ -138,9 +138,14 @@ describe('directoryStorage (Electron FS bridge)', () => {
 
     const loaded = await loadDirectoryLibrary({ kind: 'electron', path: '/mock/recordings' });
     expect(base.loadLibrary).not.toHaveBeenCalled();
+    expect(window.electronFS.readMediaFile).not.toHaveBeenCalled();
     expect(loaded.questions).toHaveLength(1);
-    expect(loaded.responses).toHaveLength(1);
-    expect(loaded.responses[0].id).toBe('r1');
-    expect(loaded.index.responses).toHaveLength(1);
+    expect(loaded.questions[0].mediaUrl).toContain('iprep-media://media/');
+    expect(loaded.responses).toHaveLength(2);
+
+    // Media bytes are only read on demand when resolving the blob
+    const blob = await loaded.responses[1].loadMediaBlob!();
+    expect(window.electronFS.readMediaFile).toHaveBeenCalledWith('/mock/recordings', 'r_1.webm');
+    expect(blob.size).toBe(3);
   });
 });

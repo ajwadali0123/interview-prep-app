@@ -12,6 +12,7 @@ import {
   StickyNote,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { resolveMediaBlob } from '../lib/mediaSource';
 import { transcribeBlobOffline } from '../lib/offlineTranscriber';
 import { cn, formatDate, formatDuration } from '../lib/utils';
 import { MediaPlayer } from './MediaPlayer';
@@ -23,7 +24,9 @@ export interface PlaybackItem {
   notes?: string;
   transcript?: string;
   hasVideo: boolean;
-  mediaBlob: Blob;
+  mediaBlob?: Blob;
+  mediaUrl?: string;
+  loadMediaBlob?: () => Promise<Blob>;
   durationMs: number;
   starred: boolean;
   createdAt: number;
@@ -105,7 +108,8 @@ export function PlaybackDetailsCard({
     setTranscribeError(null);
     setTranscribeStatus('Starting offline Whisper...');
     try {
-      const text = await transcribeBlobOffline(item.mediaBlob, setTranscribeStatus);
+      const blob = await resolveMediaBlob(item);
+      const text = await transcribeBlobOffline(blob, setTranscribeStatus);
       setDraftTranscript(text);
       await onSaveTranscript(item.id, text);
       setTranscribeStatus(null);
@@ -348,6 +352,7 @@ export function PlaybackDetailsCard({
         <MediaPlayer
           key={item.id}
           blob={item.mediaBlob}
+          src={item.mediaUrl}
           hasVideo={item.hasVideo}
           durationMs={item.durationMs}
           title={`${defaultHeading} • ${formatDate(item.createdAt)}`}
@@ -384,6 +389,7 @@ export function PlaybackDetailsCard({
                   <MediaPlayer
                     key={`${item.id}-fs`}
                     blob={item.mediaBlob}
+                    src={item.mediaUrl}
                     hasVideo={item.hasVideo}
                     durationMs={item.durationMs}
                     title={`${defaultHeading} • ${formatDate(item.createdAt)}`}

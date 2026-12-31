@@ -1,10 +1,34 @@
-const { app, BrowserWindow, dialog, ipcMain, session, shell, systemPreferences } = require('electron');
+const {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  net,
+  protocol,
+  session,
+  shell,
+  systemPreferences,
+} = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs/promises');
 const http = require('http');
 const https = require('https');
 const os = require('os');
 const path = require('path');
+const { pathToFileURL } = require('url');
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'iprep-media',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      corsEnabled: true,
+    },
+  },
+]);
 
 const GITHUB_OWNER = 'ajwadali0123';
 const GITHUB_REPO = 'interview-prep-app';
@@ -217,6 +241,28 @@ if (!gotSingleInstanceLock) {
     return permission === 'media';
   });
 
+  const allowedMediaDirs = new Set();
+
+  protocol.handle('iprep-media', async (request) => {
+    try {
+      const url = new URL(request.url);
+      const dirParam = url.searchParams.get('dir');
+      const fileParam = url.searchParams.get('file');
+      if (!dirParam || !fileParam) {
+        return new Response('Missing media parameters', { status: 400 });
+      }
+      const resolvedDir = path.resolve(dirParam);
+      if (!allowedMediaDirs.has(resolvedDir)) {
+        return new Response('Forbidden', { status: 403 });
+      }
+      const safeFile = path.basename(fileParam);
+      const targetPath = path.join(resolvedDir, 'media', safeFile);
+      return net.fetch(pathToFileURL(targetPath).href, { headers: request.headers });
+    } catch {
+      return new Response('Not found', { status: 404 });
+    }
+  });
+
   // Local directory storage IPC handlers
   ipcMain.handle('fs:pickDirectory', async () => {
     const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
@@ -227,18 +273,40 @@ if (!gotSingleInstanceLock) {
     if (result.canceled || result.filePaths.length === 0) {
       return null;
     }
+    allowedMediaDirs.add(path.resolve(result.filePaths[0]));
     return result.filePaths[0];
   });
 
-  const readLibraryIndexFromDir = async (dirPath) => {
+  const readExistingMediaFiles = async (dirPath) => {
+    try {
+      const entries = await fs.readdir(path.join(dirPath, 'media'));
+      return new Set(entries);
+    } catch {
+      return new Set();
+    }
+  };
+
+  const readLibraryIndexFromDir = async (dirPath, { filterMissingMedia = false } = {}) => {
+    allowedMediaDirs.add(path.resolve(dirPath));
     const indexPath = path.join(dirPath, 'library.json');
     try {
       const raw = await fs.readFile(indexPath, 'utf-8');
       const parsed = JSON.parse(raw);
+      const questions = Array.isArray(parsed.questions) ? parsed.questions : [];
+      const responses = Array.isArray(parsed.responses) ? parsed.responses : [];
+      const mockInterviews = Array.isArray(parsed.mockInterviews) ? parsed.mockInterviews : [];
+
+      if (!filterMissingMedia) {
+        return { questions, responses, mockInterviews };
+      }
+
+      const existingFiles = await readExistingMediaFiles(dirPath);
       return {
-        questions: Array.isArray(parsed.questions) ? parsed.questions : [],
-        responses: Array.isArray(parsed.responses) ? parsed.responses : [],
-        mockInterviews: Array.isArray(parsed.mockInterviews) ? parsed.mockInterviews : [],
+        questions: questions.filter((q) => q?.fileName && existingFiles.has(path.basename(q.fileName))),
+        responses: responses.filter((r) => r?.fileName && existingFiles.has(path.basename(r.fileName))),
+        mockInterviews: mockInterviews.filter(
+          (m) => m?.fileName && existingFiles.has(path.basename(m.fileName)),
+        ),
       };
     } catch (err) {
       if (err && err.code !== 'ENOENT') {
@@ -249,6 +317,7 @@ if (!gotSingleInstanceLock) {
   };
 
   const readMediaFromDir = async (dirPath, fileName) => {
+    allowedMediaDirs.add(path.resolve(dirPath));
     const mediaDir = path.join(dirPath, 'media');
     const safeName = path.basename(fileName);
     const buf = await fs.readFile(path.join(mediaDir, safeName));
@@ -297,7 +366,7 @@ if (!gotSingleInstanceLock) {
   });
 
   ipcMain.handle('fs:loadLibraryIndex', async (_event, dirPath) => {
-    return readLibraryIndexFromDir(dirPath);
+    return readLibraryIndexFromDir(dirPath, { filterMissingMedia: true });
   });
 
   ipcMain.handle('fs:readMediaFile', async (_event, dirPath, fileName) => {
@@ -316,12 +385,14 @@ if (!gotSingleInstanceLock) {
   });
 
   ipcMain.handle('fs:saveLibraryIndex', async (_event, dirPath, indexData) => {
+    allowedMediaDirs.add(path.resolve(dirPath));
     await fs.mkdir(dirPath, { recursive: true });
     const indexPath = path.join(dirPath, 'library.json');
     await fs.writeFile(indexPath, JSON.stringify(indexData, null, 2), 'utf-8');
   });
 
   ipcMain.handle('fs:saveMediaFile', async (_event, dirPath, fileName, bytes) => {
+    allowedMediaDirs.add(path.resolve(dirPath));
     const mediaDir = path.join(dirPath, 'media');
     await fs.mkdir(mediaDir, { recursive: true });
     const safeName = path.basename(fileName);

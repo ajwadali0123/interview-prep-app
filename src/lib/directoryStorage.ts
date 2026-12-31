@@ -5,6 +5,7 @@ import type {
   StoredQuestionMeta,
   StoredResponseMeta,
 } from '../types/electron';
+import { buildElectronMediaUrl, resolveMediaBlob, type MediaBacked } from './mediaSource';
 
 export type DirectoryTarget =
   | { kind: 'electron'; path: string }
@@ -45,11 +46,10 @@ function extensionFromMime(mimeType: string): string {
 async function readWebMediaFile(
   dirHandle: FileSystemDirectoryHandle,
   fileName: string,
-): Promise<Uint8Array> {
+): Promise<File> {
   const mediaDir = await dirHandle.getDirectoryHandle('media');
   const fileHandle = await mediaDir.getFileHandle(fileName);
-  const file = await fileHandle.getFile();
-  return new Uint8Array(await file.arrayBuffer());
+  return fileHandle.getFile();
 }
 
 async function writeWebMediaFile(
@@ -78,8 +78,9 @@ async function saveIndex(target: DirectoryTarget, index: LibraryIndex): Promise<
 async function saveMedia(
   target: DirectoryTarget,
   fileName: string,
-  blob: Blob,
+  media: Blob | MediaBacked,
 ): Promise<void> {
+  const blob = media instanceof Blob ? media : await resolveMediaBlob(media);
   const bytes = new Uint8Array(await blob.arrayBuffer());
   if (target.kind === 'electron') {
     await window.electronFS!.saveMediaFile(target.path, fileName, bytes);
@@ -108,18 +109,33 @@ async function deleteMedia(target: DirectoryTarget, fileNames: string[]): Promis
   }
 }
 
+function buildElectronLazyMedia(
+  dirPath: string,
+  fileName: string,
+  mimeType: string,
+): Pick<Question, 'mediaUrl' | 'loadMediaBlob'> {
+  return {
+    mediaUrl: buildElectronMediaUrl(dirPath, fileName),
+    loadMediaBlob: async () => {
+      const electronFS = window.electronFS;
+      if (!electronFS?.readMediaFile) {
+        throw new Error('Electron readMediaFile bridge unavailable');
+      }
+      const bytes = await electronFS.readMediaFile(dirPath, fileName);
+      return new Blob([bytes.buffer as ArrayBuffer], { type: mimeType });
+    },
+  };
+}
+
 export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
   questions: Question[];
   responses: InterviewResponse[];
   mockInterviews: MockInterview[];
   index: LibraryIndex;
 }> {
-  let index: LibraryIndex = { questions: [], responses: [], mockInterviews: [] };
-  let readMedia: (fileName: string) => Promise<Uint8Array>;
-
   if (target.kind === 'electron') {
     const electronFS = window.electronFS!;
-    if (!electronFS.loadLibraryIndex || !electronFS.readMediaFile) {
+    if (!electronFS.loadLibraryIndex) {
       const loaded = await electronFS.loadLibrary(target.path);
       const questions: Question[] = loaded.questions.map(({ bytes, fileName: _f, ...meta }) => ({
         ...meta,
@@ -151,33 +167,78 @@ export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
     }
 
     const parsed = await electronFS.loadLibraryIndex(target.path);
+    const index: LibraryIndex = {
+      questions: Array.isArray(parsed.questions) ? parsed.questions : [],
+      responses: Array.isArray(parsed.responses) ? parsed.responses : [],
+      mockInterviews: Array.isArray(parsed.mockInterviews) ? parsed.mockInterviews : [],
+    };
+
+    const questions: Question[] = index.questions.map((q) => ({
+      id: q.id,
+      title: q.title,
+      hasVideo: q.hasVideo,
+      mimeType: q.mimeType,
+      durationMs: q.durationMs,
+      createdAt: q.createdAt,
+      ...buildElectronLazyMedia(target.path, q.fileName, q.mimeType),
+    }));
+
+    const responses: InterviewResponse[] = index.responses.map((r) => ({
+      id: r.id,
+      questionId: r.questionId,
+      label: r.label,
+      notes: r.notes,
+      transcript: r.transcript,
+      hasVideo: r.hasVideo,
+      mimeType: r.mimeType,
+      durationMs: r.durationMs,
+      starred: r.starred,
+      createdAt: r.createdAt,
+      ...buildElectronLazyMedia(target.path, r.fileName, r.mimeType),
+    }));
+
+    const mockInterviews: MockInterview[] = (index.mockInterviews ?? []).map((m) => ({
+      id: m.id,
+      label: m.label,
+      questionIds: m.questionIds,
+      questionTitles: m.questionTitles,
+      notes: m.notes,
+      transcript: m.transcript,
+      hasVideo: m.hasVideo,
+      mimeType: m.mimeType,
+      durationMs: m.durationMs,
+      starred: m.starred,
+      createdAt: m.createdAt,
+      ...buildElectronLazyMedia(target.path, m.fileName, m.mimeType),
+    }));
+
+    return {
+      questions: questions.sort((a, b) => a.createdAt - b.createdAt),
+      responses: responses.sort((a, b) => b.createdAt - a.createdAt),
+      mockInterviews: mockInterviews.sort((a, b) => b.createdAt - a.createdAt),
+      index,
+    };
+  }
+
+  let index: LibraryIndex = { questions: [], responses: [], mockInterviews: [] };
+  try {
+    const indexFileHandle = await target.handle.getFileHandle('library.json');
+    const file = await indexFileHandle.getFile();
+    const parsed = JSON.parse(await file.text()) as Partial<LibraryIndex>;
     index = {
       questions: Array.isArray(parsed.questions) ? parsed.questions : [],
       responses: Array.isArray(parsed.responses) ? parsed.responses : [],
       mockInterviews: Array.isArray(parsed.mockInterviews) ? parsed.mockInterviews : [],
     };
-    readMedia = (fileName) => electronFS.readMediaFile!(target.path, fileName);
-  } else {
-    try {
-      const indexFileHandle = await target.handle.getFileHandle('library.json');
-      const file = await indexFileHandle.getFile();
-      const parsed = JSON.parse(await file.text()) as Partial<LibraryIndex>;
-      index = {
-        questions: Array.isArray(parsed.questions) ? parsed.questions : [],
-        responses: Array.isArray(parsed.responses) ? parsed.responses : [],
-        mockInterviews: Array.isArray(parsed.mockInterviews) ? parsed.mockInterviews : [],
-      };
-    } catch {
-      // Fresh directory with no library.json yet
-    }
-    readMedia = (fileName) => readWebMediaFile(target.handle, fileName);
+  } catch {
+    // Fresh directory with no library.json yet
   }
 
   const questions: Question[] = [];
   const validQuestionMeta: StoredQuestionMeta[] = [];
   for (const q of index.questions) {
     try {
-      const bytes = await readMedia(q.fileName);
+      const mediaFile = await readWebMediaFile(target.handle, q.fileName);
       validQuestionMeta.push(q);
       questions.push({
         id: q.id,
@@ -186,7 +247,7 @@ export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
         mimeType: q.mimeType,
         durationMs: q.durationMs,
         createdAt: q.createdAt,
-        mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: q.mimeType }),
+        mediaBlob: mediaFile,
       });
     } catch {
       // Skip missing file
@@ -197,7 +258,7 @@ export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
   const validResponseMeta: StoredResponseMeta[] = [];
   for (const r of index.responses) {
     try {
-      const bytes = await readMedia(r.fileName);
+      const mediaFile = await readWebMediaFile(target.handle, r.fileName);
       validResponseMeta.push(r);
       responses.push({
         id: r.id,
@@ -210,7 +271,7 @@ export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
         durationMs: r.durationMs,
         starred: r.starred,
         createdAt: r.createdAt,
-        mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: r.mimeType }),
+        mediaBlob: mediaFile,
       });
     } catch {
       // Skip missing file
@@ -221,7 +282,7 @@ export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
   const validMockMeta: StoredMockInterviewMeta[] = [];
   for (const m of index.mockInterviews ?? []) {
     try {
-      const bytes = await readMedia(m.fileName);
+      const mediaFile = await readWebMediaFile(target.handle, m.fileName);
       validMockMeta.push(m);
       mockInterviews.push({
         id: m.id,
@@ -235,7 +296,7 @@ export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
         durationMs: m.durationMs,
         starred: m.starred,
         createdAt: m.createdAt,
-        mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: m.mimeType }),
+        mediaBlob: mediaFile,
       });
     } catch {
       // Skip missing file
@@ -264,7 +325,7 @@ export async function createDirectoryQuestion(
   const title = input.title.trim() || 'Untitled Question';
   const fileName = `q_${id}.${extensionFromMime(input.mimeType)}`;
 
-  await saveMedia(target, fileName, input.mediaBlob);
+  await saveMedia(target, fileName, input);
 
   const meta: StoredQuestionMeta = {
     id,
@@ -311,7 +372,7 @@ export async function updateDirectoryQuestionMedia(
 ): Promise<LibraryIndex> {
   const existing = index.questions.find((q) => q.id === id);
   const newFileName = `q_${id}.${extensionFromMime(media.mimeType)}`;
-  await saveMedia(target, newFileName, media.mediaBlob);
+  await saveMedia(target, newFileName, media);
 
   if (existing && existing.fileName !== newFileName) {
     await deleteMedia(target, [existing.fileName]);
@@ -370,7 +431,7 @@ export async function createDirectoryResponse(
   const trimmedTranscript = input.transcript?.trim() || undefined;
   const fileName = `r_${id}.${extensionFromMime(input.mimeType)}`;
 
-  await saveMedia(target, fileName, input.mediaBlob);
+  await saveMedia(target, fileName, input);
 
   const meta: StoredResponseMeta = {
     id,
@@ -500,7 +561,7 @@ export async function copyDefaultRecordingsToDirectory(
     if (existingQuestionIds.has(qMeta.id)) continue;
     const q = defaults.questions.find((item) => item.id === qMeta.id);
     if (!q) continue;
-    await saveMedia(target, qMeta.fileName, q.mediaBlob);
+    await saveMedia(target, qMeta.fileName, q);
     mergedQuestions.push(qMeta);
   }
 
@@ -509,7 +570,7 @@ export async function copyDefaultRecordingsToDirectory(
     if (existingResponseIds.has(rMeta.id)) continue;
     const r = defaults.responses.find((item) => item.id === rMeta.id);
     if (!r) continue;
-    await saveMedia(target, rMeta.fileName, r.mediaBlob);
+    await saveMedia(target, rMeta.fileName, r);
     mergedResponses.push(rMeta);
   }
 
@@ -534,7 +595,7 @@ export async function createDirectoryMockInterview(
   const trimmedTranscript = input.transcript?.trim() || undefined;
   const fileName = `mi_${id}.${extensionFromMime(input.mimeType)}`;
 
-  await saveMedia(target, fileName, input.mediaBlob);
+  await saveMedia(target, fileName, input);
 
   const meta: StoredMockInterviewMeta = {
     id,

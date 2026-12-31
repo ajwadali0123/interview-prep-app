@@ -1,4 +1,5 @@
 import type { InterviewResponse, Question } from '../types';
+import { resolveMediaBlob } from './mediaSource';
 
 export interface ExportedQuestionBundle {
   version: 1;
@@ -47,7 +48,7 @@ export async function serializeQuestionBundle(
   question: Question,
   responses: InterviewResponse[],
 ): Promise<ExportedQuestionBundle> {
-  const questionMediaBase64 = await blobToBase64(question.mediaBlob);
+  const questionMediaBase64 = await blobToBase64(await resolveMediaBlob(question));
   const serializedResponses = await Promise.all(
     responses.map(async (r) => ({
       label: r.label,
@@ -58,7 +59,7 @@ export async function serializeQuestionBundle(
       durationMs: r.durationMs,
       starred: r.starred,
       createdAt: r.createdAt,
-      mediaBase64: await blobToBase64(r.mediaBlob),
+      mediaBase64: await blobToBase64(await resolveMediaBlob(r)),
     })),
   );
 

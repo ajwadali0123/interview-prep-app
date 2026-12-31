@@ -290,6 +290,7 @@ export function RecordModal({
               {showQuestionPlayer && (
                 <MediaPlayer
                   blob={question.mediaBlob}
+                  src={question.mediaUrl}
                   hasVideo={question.hasVideo}
                   durationMs={question.durationMs}
                   title={question.title}

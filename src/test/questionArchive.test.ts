@@ -36,7 +36,7 @@ describe('questionArchive', () => {
 
     expect(parsed.question.title).toBe('Tell me about a conflict');
     expect(parsed.question.hasVideo).toBe(false);
-    expect(parsed.question.mediaBlob.size).toBe(question.mediaBlob.size);
+    expect(parsed.question.mediaBlob?.size).toBe(question.mediaBlob?.size);
 
     expect(parsed.responses).toHaveLength(1);
     expect(parsed.responses[0].label).toBe('Strong STAR take');
@@ -46,7 +46,7 @@ describe('questionArchive', () => {
     );
     expect(parsed.responses[0].starred).toBe(true);
     expect(parsed.responses[0].hasVideo).toBe(true);
-    expect(parsed.responses[0].mediaBlob.size).toBe(responses[0].mediaBlob.size);
+    expect(parsed.responses[0].mediaBlob?.size).toBe(responses[0].mediaBlob?.size);
   });
 
   it('throws on invalid bundle JSON', () => {
