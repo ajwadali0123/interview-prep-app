@@ -179,7 +179,22 @@ async function createWindow() {
   }
 }
 
-app.whenReady().then(async () => {
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const existingWin = BrowserWindow.getAllWindows()[0];
+    if (existingWin) {
+      if (existingWin.isMinimized()) {
+        existingWin.restore();
+      }
+      existingWin.focus();
+    }
+  });
+
+  app.whenReady().then(async () => {
   if (process.platform === 'darwin' && systemPreferences.askForMediaAccess) {
     try {
       await systemPreferences.askForMediaAccess('microphone');
@@ -215,13 +230,12 @@ app.whenReady().then(async () => {
     return result.filePaths[0];
   });
 
-  const readLibraryFromDir = async (dirPath) => {
+  const readLibraryIndexFromDir = async (dirPath) => {
     const indexPath = path.join(dirPath, 'library.json');
-    let index = { questions: [], responses: [] };
     try {
       const raw = await fs.readFile(indexPath, 'utf-8');
       const parsed = JSON.parse(raw);
-      index = {
+      return {
         questions: Array.isArray(parsed.questions) ? parsed.questions : [],
         responses: Array.isArray(parsed.responses) ? parsed.responses : [],
         mockInterviews: Array.isArray(parsed.mockInterviews) ? parsed.mockInterviews : [],
@@ -230,14 +244,20 @@ app.whenReady().then(async () => {
       if (err && err.code !== 'ENOENT') {
         throw err;
       }
+      return { questions: [], responses: [], mockInterviews: [] };
     }
+  };
 
+  const readMediaFromDir = async (dirPath, fileName) => {
     const mediaDir = path.join(dirPath, 'media');
-    const readMedia = async (fileName) => {
-      const safeName = path.basename(fileName);
-      const buf = await fs.readFile(path.join(mediaDir, safeName));
-      return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-    };
+    const safeName = path.basename(fileName);
+    const buf = await fs.readFile(path.join(mediaDir, safeName));
+    return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  };
+
+  const readLibraryFromDir = async (dirPath) => {
+    const index = await readLibraryIndexFromDir(dirPath);
+    const readMedia = (fileName) => readMediaFromDir(dirPath, fileName);
 
     const questions = [];
     for (const q of index.questions) {
@@ -274,6 +294,14 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('fs:loadLibrary', async (_event, dirPath) => {
     return readLibraryFromDir(dirPath);
+  });
+
+  ipcMain.handle('fs:loadLibraryIndex', async (_event, dirPath) => {
+    return readLibraryIndexFromDir(dirPath);
+  });
+
+  ipcMain.handle('fs:readMediaFile', async (_event, dirPath, fileName) => {
+    return readMediaFromDir(dirPath, fileName);
   });
 
   ipcMain.handle('fs:loadDefaultLibrary', async () => {
@@ -460,8 +488,9 @@ app.whenReady().then(async () => {
   });
 });
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
-});
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+      app.quit();
+    }
+  });
+}

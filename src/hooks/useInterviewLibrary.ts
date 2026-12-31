@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createMockInterview,
   createQuestion,
@@ -19,6 +19,7 @@ import {
   updateResponseNotes,
   updateResponseTranscript,
 } from '../db/database';
+import { seedNewDefaultRecordingsToDb } from '../lib/defaultRecordings';
 import {
   createDirectoryMockInterview,
   createDirectoryQuestion,
@@ -37,10 +38,11 @@ import {
   type DirectoryTarget,
 } from '../lib/directoryStorage';
 import { parseQuestionBundle } from '../lib/questionArchive';
-import { seedNewDefaultRecordingsToDb } from '../lib/defaultRecordings';
 import { useAppStore } from '../store/useAppStore';
 import type { InterviewResponse, MockInterview, Question } from '../types';
 import type { LibraryIndex } from '../types/electron';
+
+const EMPTY_INDEX: LibraryIndex = { questions: [], responses: [], mockInterviews: [] };
 
 export function useInterviewLibrary(activeQuestionId: string | null) {
   const storageDirectoryPath = useAppStore((s) => s.storageDirectoryPath);
@@ -62,22 +64,31 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
   const [dirQuestions, setDirQuestions] = useState<Question[]>([]);
   const [dirResponses, setDirResponses] = useState<InterviewResponse[]>([]);
   const [dirMockInterviews, setDirMockInterviews] = useState<MockInterview[]>([]);
-  const [dirIndex, setDirIndex] = useState<LibraryIndex>({
-    questions: [],
-    responses: [],
-    mockInterviews: [],
-  });
   const [libraryError, setLibraryError] = useState<string | null>(null);
+
+  // Ref + sequential write queue prevent stale closures (e.g. background transcription)
+  // from overwriting newer entries in library.json.
+  const dirIndexRef = useRef<LibraryIndex>(EMPTY_INDEX);
+  const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  const enqueueDirWrite = useCallback(<T>(task: () => Promise<T>): Promise<T> => {
+    const run = writeQueueRef.current.then(task, task);
+    writeQueueRef.current = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }, []);
 
   const reloadDirectory = useCallback(async () => {
     if (!directoryTarget) return;
     setLibraryError(null);
     try {
       const loaded = await loadDirectoryLibrary(directoryTarget);
+      dirIndexRef.current = loaded.index;
       setDirQuestions(loaded.questions);
       setDirResponses(loaded.responses);
       setDirMockInterviews(loaded.mockInterviews);
-      setDirIndex(loaded.index);
     } catch (err) {
       setLibraryError(
         err instanceof Error ? err.message : 'Failed to load recordings from selected folder.',
@@ -89,10 +100,10 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
     if (directoryTarget) {
       void reloadDirectory();
     } else {
+      dirIndexRef.current = EMPTY_INDEX;
       setDirQuestions([]);
       setDirResponses([]);
       setDirMockInterviews([]);
-      setDirIndex({ questions: [], responses: [], mockInterviews: [] });
       setLibraryError(null);
     }
   }, [directoryTarget, reloadDirectory]);
@@ -115,7 +126,10 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
 
   const idbQuestions =
     useLiveQuery(
-      () => (directoryTarget ? Promise.resolve([] as Question[]) : db.questions.orderBy('createdAt').toArray()),
+      () =>
+        directoryTarget
+          ? Promise.resolve([] as Question[])
+          : db.questions.orderBy('createdAt').toArray(),
       [directoryTarget],
     ) ?? [];
 
@@ -155,12 +169,18 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
       if (!directoryTarget) {
         return createQuestion(input);
       }
-      const { question, nextIndex } = await createDirectoryQuestion(directoryTarget, dirIndex, input);
-      setDirIndex(nextIndex);
-      setDirQuestions((prev) => [...prev, question]);
-      return question;
+      return enqueueDirWrite(async () => {
+        const { question, nextIndex } = await createDirectoryQuestion(
+          directoryTarget,
+          dirIndexRef.current,
+          input,
+        );
+        dirIndexRef.current = nextIndex;
+        setDirQuestions((prev) => [...prev, question]);
+        return question;
+      });
     },
-    [directoryTarget, dirIndex],
+    [directoryTarget, enqueueDirWrite],
   );
 
   const renameQuestion = useCallback(
@@ -169,14 +189,21 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
         await updateQuestionTitle(id, title);
         return;
       }
-      const nextIndex = await renameDirectoryQuestion(directoryTarget, dirIndex, id, title);
-      setDirIndex(nextIndex);
-      const trimmed = title.trim();
-      if (trimmed) {
-        setDirQuestions((prev) => prev.map((q) => (q.id === id ? { ...q, title: trimmed } : q)));
-      }
+      await enqueueDirWrite(async () => {
+        const nextIndex = await renameDirectoryQuestion(
+          directoryTarget,
+          dirIndexRef.current,
+          id,
+          title,
+        );
+        dirIndexRef.current = nextIndex;
+        const trimmed = title.trim();
+        if (trimmed) {
+          setDirQuestions((prev) => prev.map((q) => (q.id === id ? { ...q, title: trimmed } : q)));
+        }
+      });
     },
-    [directoryTarget, dirIndex],
+    [directoryTarget, enqueueDirWrite],
   );
 
   const replaceQuestionMedia = useCallback(
@@ -190,25 +217,32 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
         await updateQuestionMedia(id, media);
         return;
       }
-      const nextIndex = await updateDirectoryQuestionMedia(directoryTarget, dirIndex, id, media);
-      setDirIndex(nextIndex);
-      const trimmedTitle = media.title?.trim();
-      setDirQuestions((prev) =>
-        prev.map((q) =>
-          q.id === id
-            ? {
-                ...q,
-                title: trimmedTitle || q.title,
-                hasVideo: media.hasVideo,
-                mediaBlob: media.mediaBlob,
-                mimeType: media.mimeType,
-                durationMs: media.durationMs,
-              }
-            : q,
-        ),
-      );
+      await enqueueDirWrite(async () => {
+        const nextIndex = await updateDirectoryQuestionMedia(
+          directoryTarget,
+          dirIndexRef.current,
+          id,
+          media,
+        );
+        dirIndexRef.current = nextIndex;
+        const trimmedTitle = media.title?.trim();
+        setDirQuestions((prev) =>
+          prev.map((q) =>
+            q.id === id
+              ? {
+                  ...q,
+                  title: trimmedTitle || q.title,
+                  hasVideo: media.hasVideo,
+                  mediaBlob: media.mediaBlob,
+                  mimeType: media.mimeType,
+                  durationMs: media.durationMs,
+                }
+              : q,
+          ),
+        );
+      });
     },
-    [directoryTarget, dirIndex],
+    [directoryTarget, enqueueDirWrite],
   );
 
   const removeQuestion = useCallback(
@@ -217,12 +251,14 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
         await deleteQuestion(id);
         return;
       }
-      const nextIndex = await deleteDirectoryQuestion(directoryTarget, dirIndex, id);
-      setDirIndex(nextIndex);
-      setDirQuestions((prev) => prev.filter((q) => q.id !== id));
-      setDirResponses((prev) => prev.filter((r) => r.questionId !== id));
+      await enqueueDirWrite(async () => {
+        const nextIndex = await deleteDirectoryQuestion(directoryTarget, dirIndexRef.current, id);
+        dirIndexRef.current = nextIndex;
+        setDirQuestions((prev) => prev.filter((q) => q.id !== id));
+        setDirResponses((prev) => prev.filter((r) => r.questionId !== id));
+      });
     },
-    [directoryTarget, dirIndex],
+    [directoryTarget, enqueueDirWrite],
   );
 
   const addResponse = useCallback(
@@ -232,12 +268,18 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
       if (!directoryTarget) {
         return createResponse(input);
       }
-      const { response, nextIndex } = await createDirectoryResponse(directoryTarget, dirIndex, input);
-      setDirIndex(nextIndex);
-      setDirResponses((prev) => [response, ...prev]);
-      return response;
+      return enqueueDirWrite(async () => {
+        const { response, nextIndex } = await createDirectoryResponse(
+          directoryTarget,
+          dirIndexRef.current,
+          input,
+        );
+        dirIndexRef.current = nextIndex;
+        setDirResponses((prev) => [response, ...prev]);
+        return response;
+      });
     },
-    [directoryTarget, dirIndex],
+    [directoryTarget, enqueueDirWrite],
   );
 
   const toggleStar = useCallback(
@@ -246,13 +288,19 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
         await toggleResponseStar(id);
         return;
       }
-      const nextIndex = await toggleDirectoryResponseStar(directoryTarget, dirIndex, id);
-      setDirIndex(nextIndex);
-      setDirResponses((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, starred: !r.starred } : r)),
-      );
+      await enqueueDirWrite(async () => {
+        const nextIndex = await toggleDirectoryResponseStar(
+          directoryTarget,
+          dirIndexRef.current,
+          id,
+        );
+        dirIndexRef.current = nextIndex;
+        setDirResponses((prev) =>
+          prev.map((r) => (r.id === id ? { ...r, starred: !r.starred } : r)),
+        );
+      });
     },
-    [directoryTarget, dirIndex],
+    [directoryTarget, enqueueDirWrite],
   );
 
   const renameResponse = useCallback(
@@ -261,12 +309,19 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
         await updateResponseLabel(id, label);
         return;
       }
-      const nextIndex = await renameDirectoryResponse(directoryTarget, dirIndex, id, label);
-      setDirIndex(nextIndex);
-      const trimmed = label.trim() || undefined;
-      setDirResponses((prev) => prev.map((r) => (r.id === id ? { ...r, label: trimmed } : r)));
+      await enqueueDirWrite(async () => {
+        const nextIndex = await renameDirectoryResponse(
+          directoryTarget,
+          dirIndexRef.current,
+          id,
+          label,
+        );
+        dirIndexRef.current = nextIndex;
+        const trimmed = label.trim() || undefined;
+        setDirResponses((prev) => prev.map((r) => (r.id === id ? { ...r, label: trimmed } : r)));
+      });
     },
-    [directoryTarget, dirIndex],
+    [directoryTarget, enqueueDirWrite],
   );
 
   const saveResponseNotes = useCallback(
@@ -275,12 +330,19 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
         await updateResponseNotes(id, notes);
         return;
       }
-      const nextIndex = await updateDirectoryResponseNotes(directoryTarget, dirIndex, id, notes);
-      setDirIndex(nextIndex);
-      const trimmed = notes.trim() || undefined;
-      setDirResponses((prev) => prev.map((r) => (r.id === id ? { ...r, notes: trimmed } : r)));
+      await enqueueDirWrite(async () => {
+        const nextIndex = await updateDirectoryResponseNotes(
+          directoryTarget,
+          dirIndexRef.current,
+          id,
+          notes,
+        );
+        dirIndexRef.current = nextIndex;
+        const trimmed = notes.trim() || undefined;
+        setDirResponses((prev) => prev.map((r) => (r.id === id ? { ...r, notes: trimmed } : r)));
+      });
     },
-    [directoryTarget, dirIndex],
+    [directoryTarget, enqueueDirWrite],
   );
 
   const saveResponseTranscript = useCallback(
@@ -289,19 +351,21 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
         await updateResponseTranscript(id, transcript);
         return;
       }
-      const nextIndex = await updateDirectoryResponseTranscript(
-        directoryTarget,
-        dirIndex,
-        id,
-        transcript,
-      );
-      setDirIndex(nextIndex);
-      const trimmed = transcript.trim() || undefined;
-      setDirResponses((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, transcript: trimmed } : r)),
-      );
+      await enqueueDirWrite(async () => {
+        const nextIndex = await updateDirectoryResponseTranscript(
+          directoryTarget,
+          dirIndexRef.current,
+          id,
+          transcript,
+        );
+        dirIndexRef.current = nextIndex;
+        const trimmed = transcript.trim() || undefined;
+        setDirResponses((prev) =>
+          prev.map((r) => (r.id === id ? { ...r, transcript: trimmed } : r)),
+        );
+      });
     },
-    [directoryTarget, dirIndex],
+    [directoryTarget, enqueueDirWrite],
   );
 
   const importQuestionBundle = useCallback(
@@ -342,12 +406,18 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
         await deleteResponses(ids);
         return;
       }
-      const nextIndex = await deleteDirectoryResponses(directoryTarget, dirIndex, ids);
-      setDirIndex(nextIndex);
-      const idSet = new Set(ids);
-      setDirResponses((prev) => prev.filter((r) => !idSet.has(r.id)));
+      await enqueueDirWrite(async () => {
+        const nextIndex = await deleteDirectoryResponses(
+          directoryTarget,
+          dirIndexRef.current,
+          ids,
+        );
+        dirIndexRef.current = nextIndex;
+        const idSet = new Set(ids);
+        setDirResponses((prev) => prev.filter((r) => !idSet.has(r.id)));
+      });
     },
-    [directoryTarget, dirIndex],
+    [directoryTarget, enqueueDirWrite],
   );
 
   const addMockInterview = useCallback(
@@ -357,16 +427,18 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
       if (!directoryTarget) {
         return createMockInterview(input);
       }
-      const { interview, nextIndex } = await createDirectoryMockInterview(
-        directoryTarget,
-        dirIndex,
-        input,
-      );
-      setDirIndex(nextIndex);
-      setDirMockInterviews((prev) => [interview, ...prev]);
-      return interview;
+      return enqueueDirWrite(async () => {
+        const { interview, nextIndex } = await createDirectoryMockInterview(
+          directoryTarget,
+          dirIndexRef.current,
+          input,
+        );
+        dirIndexRef.current = nextIndex;
+        setDirMockInterviews((prev) => [interview, ...prev]);
+        return interview;
+      });
     },
-    [directoryTarget, dirIndex],
+    [directoryTarget, enqueueDirWrite],
   );
 
   const renameMockInterview = useCallback(
@@ -375,16 +447,21 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
         await updateMockInterviewLabel(id, label);
         return;
       }
-      const trimmed = label.trim() || undefined;
-      const nextIndex = await updateDirectoryMockInterview(directoryTarget, dirIndex, id, {
-        label: trimmed,
+      await enqueueDirWrite(async () => {
+        const trimmed = label.trim() || undefined;
+        const nextIndex = await updateDirectoryMockInterview(
+          directoryTarget,
+          dirIndexRef.current,
+          id,
+          { label: trimmed },
+        );
+        dirIndexRef.current = nextIndex;
+        setDirMockInterviews((prev) =>
+          prev.map((m) => (m.id === id ? { ...m, label: trimmed } : m)),
+        );
       });
-      setDirIndex(nextIndex);
-      setDirMockInterviews((prev) =>
-        prev.map((m) => (m.id === id ? { ...m, label: trimmed } : m)),
-      );
     },
-    [directoryTarget, dirIndex],
+    [directoryTarget, enqueueDirWrite],
   );
 
   const saveMockInterviewNotes = useCallback(
@@ -393,16 +470,21 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
         await updateMockInterviewNotes(id, notes);
         return;
       }
-      const trimmed = notes.trim() || undefined;
-      const nextIndex = await updateDirectoryMockInterview(directoryTarget, dirIndex, id, {
-        notes: trimmed,
+      await enqueueDirWrite(async () => {
+        const trimmed = notes.trim() || undefined;
+        const nextIndex = await updateDirectoryMockInterview(
+          directoryTarget,
+          dirIndexRef.current,
+          id,
+          { notes: trimmed },
+        );
+        dirIndexRef.current = nextIndex;
+        setDirMockInterviews((prev) =>
+          prev.map((m) => (m.id === id ? { ...m, notes: trimmed } : m)),
+        );
       });
-      setDirIndex(nextIndex);
-      setDirMockInterviews((prev) =>
-        prev.map((m) => (m.id === id ? { ...m, notes: trimmed } : m)),
-      );
     },
-    [directoryTarget, dirIndex],
+    [directoryTarget, enqueueDirWrite],
   );
 
   const saveMockInterviewTranscript = useCallback(
@@ -411,16 +493,21 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
         await updateMockInterviewTranscript(id, transcript);
         return;
       }
-      const trimmed = transcript.trim() || undefined;
-      const nextIndex = await updateDirectoryMockInterview(directoryTarget, dirIndex, id, {
-        transcript: trimmed,
+      await enqueueDirWrite(async () => {
+        const trimmed = transcript.trim() || undefined;
+        const nextIndex = await updateDirectoryMockInterview(
+          directoryTarget,
+          dirIndexRef.current,
+          id,
+          { transcript: trimmed },
+        );
+        dirIndexRef.current = nextIndex;
+        setDirMockInterviews((prev) =>
+          prev.map((m) => (m.id === id ? { ...m, transcript: trimmed } : m)),
+        );
       });
-      setDirIndex(nextIndex);
-      setDirMockInterviews((prev) =>
-        prev.map((m) => (m.id === id ? { ...m, transcript: trimmed } : m)),
-      );
     },
-    [directoryTarget, dirIndex],
+    [directoryTarget, enqueueDirWrite],
   );
 
   const toggleMockStar = useCallback(
@@ -429,17 +516,22 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
         await toggleMockInterviewStar(id);
         return;
       }
-      const current = dirMockInterviews.find((m) => m.id === id);
-      const nextStarred = !(current?.starred ?? false);
-      const nextIndex = await updateDirectoryMockInterview(directoryTarget, dirIndex, id, {
-        starred: nextStarred,
+      await enqueueDirWrite(async () => {
+        const currentMeta = (dirIndexRef.current.mockInterviews ?? []).find((m) => m.id === id);
+        const nextStarred = !(currentMeta?.starred ?? false);
+        const nextIndex = await updateDirectoryMockInterview(
+          directoryTarget,
+          dirIndexRef.current,
+          id,
+          { starred: nextStarred },
+        );
+        dirIndexRef.current = nextIndex;
+        setDirMockInterviews((prev) =>
+          prev.map((m) => (m.id === id ? { ...m, starred: nextStarred } : m)),
+        );
       });
-      setDirIndex(nextIndex);
-      setDirMockInterviews((prev) =>
-        prev.map((m) => (m.id === id ? { ...m, starred: nextStarred } : m)),
-      );
     },
-    [directoryTarget, dirIndex, dirMockInterviews],
+    [directoryTarget, enqueueDirWrite],
   );
 
   const removeMockInterviews = useCallback(
@@ -448,12 +540,18 @@ export function useInterviewLibrary(activeQuestionId: string | null) {
         await deleteMockInterviews(ids);
         return;
       }
-      const nextIndex = await deleteDirectoryMockInterviews(directoryTarget, dirIndex, ids);
-      setDirIndex(nextIndex);
-      const idSet = new Set(ids);
-      setDirMockInterviews((prev) => prev.filter((m) => !idSet.has(m.id)));
+      await enqueueDirWrite(async () => {
+        const nextIndex = await deleteDirectoryMockInterviews(
+          directoryTarget,
+          dirIndexRef.current,
+          ids,
+        );
+        dirIndexRef.current = nextIndex;
+        const idSet = new Set(ids);
+        setDirMockInterviews((prev) => prev.filter((m) => !idSet.has(m.id)));
+      });
     },
-    [directoryTarget, dirIndex],
+    [directoryTarget, enqueueDirWrite],
   );
 
   return {

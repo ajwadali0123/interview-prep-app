@@ -52,6 +52,8 @@ export interface LoadedLibraryPayload {
 export interface ElectronFSBridge {
   pickDirectory: () => Promise<string | null>;
   loadLibrary: (dirPath: string) => Promise<LoadedLibraryPayload>;
+  loadLibraryIndex?: (dirPath: string) => Promise<LibraryIndex>;
+  readMediaFile?: (dirPath: string, fileName: string) => Promise<Uint8Array>;
   loadDefaultLibrary: () => Promise<LoadedLibraryPayload>;
   saveLibraryIndex: (dirPath: string, indexData: LibraryIndex) => Promise<void>;
   saveMediaFile: (dirPath: string, fileName: string, bytes: Uint8Array) => Promise<void>;

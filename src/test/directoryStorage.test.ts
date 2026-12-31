@@ -82,4 +82,65 @@ describe('directoryStorage (Electron FS bridge)', () => {
     expect(afterDelete.questions).toHaveLength(0);
     expect(afterDelete.responses).toHaveLength(0);
   });
+
+  it('loads library via loadLibraryIndex and per-file readMediaFile when available', async () => {
+    const base = createMockElectronFS();
+    const indexData: LibraryIndex = {
+      questions: [
+        {
+          id: 'q1',
+          title: 'Q1',
+          hasVideo: false,
+          mimeType: 'audio/webm',
+          durationMs: 1000,
+          createdAt: 100,
+          fileName: 'q_1.webm',
+        },
+      ],
+      responses: [
+        {
+          id: 'r1',
+          questionId: 'q1',
+          hasVideo: true,
+          mimeType: 'video/webm',
+          durationMs: 2000,
+          starred: false,
+          createdAt: 200,
+          fileName: 'r_1.webm',
+        },
+        {
+          id: 'r_missing',
+          questionId: 'q1',
+          hasVideo: true,
+          mimeType: 'video/webm',
+          durationMs: 2000,
+          starred: false,
+          createdAt: 201,
+          fileName: 'r_missing.webm',
+        },
+      ],
+    };
+
+    const files = new Map<string, Uint8Array>([
+      ['q_1.webm', new Uint8Array([1, 2, 3])],
+      ['r_1.webm', new Uint8Array([4, 5, 6])],
+    ]);
+
+    window.electronFS = {
+      ...base,
+      loadLibraryIndex: vi.fn().mockResolvedValue(indexData),
+      readMediaFile: vi.fn(async (_dir, fileName) => {
+        const bytes = files.get(fileName);
+        if (!bytes) throw new Error('ENOENT');
+        return bytes;
+      }),
+    };
+
+    const loaded = await loadDirectoryLibrary({ kind: 'electron', path: '/mock/recordings' });
+    expect(base.loadLibrary).not.toHaveBeenCalled();
+    expect(loaded.questions).toHaveLength(1);
+    expect(loaded.responses).toHaveLength(1);
+    expect(loaded.responses[0].id).toBe('r1');
+    expect(loaded.index.responses).toHaveLength(1);
+  });
 });

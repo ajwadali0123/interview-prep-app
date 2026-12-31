@@ -114,56 +114,70 @@ export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
   mockInterviews: MockInterview[];
   index: LibraryIndex;
 }> {
-  if (target.kind === 'electron') {
-    const loaded = await window.electronFS!.loadLibrary(target.path);
-    const questions: Question[] = loaded.questions.map(({ bytes, fileName: _f, ...meta }) => ({
-      ...meta,
-      mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: meta.mimeType }),
-    }));
-    const responses: InterviewResponse[] = loaded.responses.map(
-      ({ bytes, fileName: _f, ...meta }) => ({
-        ...meta,
-        mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: meta.mimeType }),
-      }),
-    );
-    const mockInterviews: MockInterview[] = (loaded.mockInterviews ?? []).map(
-      ({ bytes, fileName: _f, ...meta }) => ({
-        ...meta,
-        mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: meta.mimeType }),
-      }),
-    );
-    const index: LibraryIndex = {
-      questions: loaded.questions.map(({ bytes: _b, ...meta }) => meta),
-      responses: loaded.responses.map(({ bytes: _b, ...meta }) => meta),
-      mockInterviews: (loaded.mockInterviews ?? []).map(({ bytes: _b, ...meta }) => meta),
-    };
-    return {
-      questions: questions.sort((a, b) => a.createdAt - b.createdAt),
-      responses: responses.sort((a, b) => b.createdAt - a.createdAt),
-      mockInterviews: mockInterviews.sort((a, b) => b.createdAt - a.createdAt),
-      index,
-    };
-  }
-
   let index: LibraryIndex = { questions: [], responses: [], mockInterviews: [] };
-  try {
-    const indexFileHandle = await target.handle.getFileHandle('library.json');
-    const file = await indexFileHandle.getFile();
-    const parsed = JSON.parse(await file.text()) as Partial<LibraryIndex>;
+  let readMedia: (fileName: string) => Promise<Uint8Array>;
+
+  if (target.kind === 'electron') {
+    const electronFS = window.electronFS!;
+    if (!electronFS.loadLibraryIndex || !electronFS.readMediaFile) {
+      const loaded = await electronFS.loadLibrary(target.path);
+      const questions: Question[] = loaded.questions.map(({ bytes, fileName: _f, ...meta }) => ({
+        ...meta,
+        mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: meta.mimeType }),
+      }));
+      const responses: InterviewResponse[] = loaded.responses.map(
+        ({ bytes, fileName: _f, ...meta }) => ({
+          ...meta,
+          mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: meta.mimeType }),
+        }),
+      );
+      const mockInterviews: MockInterview[] = (loaded.mockInterviews ?? []).map(
+        ({ bytes, fileName: _f, ...meta }) => ({
+          ...meta,
+          mediaBlob: new Blob([bytes.buffer as ArrayBuffer], { type: meta.mimeType }),
+        }),
+      );
+      const fallbackIndex: LibraryIndex = {
+        questions: loaded.questions.map(({ bytes: _b, ...meta }) => meta),
+        responses: loaded.responses.map(({ bytes: _b, ...meta }) => meta),
+        mockInterviews: (loaded.mockInterviews ?? []).map(({ bytes: _b, ...meta }) => meta),
+      };
+      return {
+        questions: questions.sort((a, b) => a.createdAt - b.createdAt),
+        responses: responses.sort((a, b) => b.createdAt - a.createdAt),
+        mockInterviews: mockInterviews.sort((a, b) => b.createdAt - a.createdAt),
+        index: fallbackIndex,
+      };
+    }
+
+    const parsed = await electronFS.loadLibraryIndex(target.path);
     index = {
       questions: Array.isArray(parsed.questions) ? parsed.questions : [],
       responses: Array.isArray(parsed.responses) ? parsed.responses : [],
       mockInterviews: Array.isArray(parsed.mockInterviews) ? parsed.mockInterviews : [],
     };
-  } catch {
-    // Fresh directory with no library.json yet
+    readMedia = (fileName) => electronFS.readMediaFile!(target.path, fileName);
+  } else {
+    try {
+      const indexFileHandle = await target.handle.getFileHandle('library.json');
+      const file = await indexFileHandle.getFile();
+      const parsed = JSON.parse(await file.text()) as Partial<LibraryIndex>;
+      index = {
+        questions: Array.isArray(parsed.questions) ? parsed.questions : [],
+        responses: Array.isArray(parsed.responses) ? parsed.responses : [],
+        mockInterviews: Array.isArray(parsed.mockInterviews) ? parsed.mockInterviews : [],
+      };
+    } catch {
+      // Fresh directory with no library.json yet
+    }
+    readMedia = (fileName) => readWebMediaFile(target.handle, fileName);
   }
 
   const questions: Question[] = [];
   const validQuestionMeta: StoredQuestionMeta[] = [];
   for (const q of index.questions) {
     try {
-      const bytes = await readWebMediaFile(target.handle, q.fileName);
+      const bytes = await readMedia(q.fileName);
       validQuestionMeta.push(q);
       questions.push({
         id: q.id,
@@ -183,7 +197,7 @@ export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
   const validResponseMeta: StoredResponseMeta[] = [];
   for (const r of index.responses) {
     try {
-      const bytes = await readWebMediaFile(target.handle, r.fileName);
+      const bytes = await readMedia(r.fileName);
       validResponseMeta.push(r);
       responses.push({
         id: r.id,
@@ -207,7 +221,7 @@ export async function loadDirectoryLibrary(target: DirectoryTarget): Promise<{
   const validMockMeta: StoredMockInterviewMeta[] = [];
   for (const m of index.mockInterviews ?? []) {
     try {
-      const bytes = await readWebMediaFile(target.handle, m.fileName);
+      const bytes = await readMedia(m.fileName);
       validMockMeta.push(m);
       mockInterviews.push({
         id: m.id,
